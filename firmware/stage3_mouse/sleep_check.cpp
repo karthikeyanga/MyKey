@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include "../stage1_input/config.h"
 #include "hid.h"
+#include "status_led.h"
 #include "power_settings.h"
 
 namespace {
@@ -111,6 +112,7 @@ void sleepCheck::run(Request request, const char *deviceName) {
 
   Serial.printf("%s: entering %s sleep (%s)\n", idle ? "Idle timeout" : "Sleep check",
                 light ? "light" : "deep", idle ? "GPIO5" : buttonWake ? "GPIO5 or 20 s timer" : "8 s timer");
+  statusLed::off();
   if (!idle) delay(100); // Leave time for the manual diagnostic log to reach USB.
   if (light) {
     if (check(esp_light_sleep_start(), "light sleep entry")) reportWake();

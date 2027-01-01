@@ -1,5 +1,9 @@
 # ESP32-C3 page turner
 
+**[MyKey Companion](companion/MyKey.html)** configures the remote from a
+single HTML file. See [open the companion](#open-the-companion) for the
+desktop and Android instructions.
+
 Stage 1 reads the KY-023 joystick axes and three switches and streams CSV over
 USB serial. It does not use BLE or the battery/power circuitry.
 
@@ -238,12 +242,60 @@ The manual sleep checks explicitly disconnect Bluetooth. Automatic deep sleep
 also disconnects it. Connected idle power saving uses the separate ESP-IDF
 build described above.
 
-## Future companion app calibration
+## Open the companion
 
-Guide the user through releasing the joystick to capture its resting center,
-then moving it through its full travel to capture the minimum and maximum of
-each axis. Accept the measured endpoints, which can differ by joystick and
-axis. For example, this unit's X axis bottoms out at 22 while Y reaches 0.
-Scale each side of center using its own measured travel. Send the calibration
-to the ESP32 over the configuration service and persist it on the device so
-it survives a restart and works when the companion app is disconnected.
+The [single HTML file](companion/MyKey.html) contains the whole companion UI.
+Save the file locally and open it directly in desktop Chrome to try Bluetooth
+without a server. It communicates directly over BLE and needs a MyKey firmware
+build containing the settings service. The same firmware acts as a Bluetooth
+mouse and keyboard and exposes a separate settings service on the same device.
+There is no configuration mode to switch into. Tap GPIO5 to switch mouse and
+keyboard mode on release, or hold it for five seconds to advertise the settings
+service for 60 seconds while HID remains active. A wake press is consumed as
+wake, so release it before starting a hold. MyKey accepts one Bluetooth host at
+a time. If the browser blocks Bluetooth for a
+local file, run this from the repository root and open
+**http://localhost:8765/MyKey.html** in Chrome or Edge:
+
+```sh
+python3 -m http.server 8765 --bind 127.0.0.1 --directory companion
+```
+
+On Android, you can try opening the saved file in Chrome first. If the file
+viewer or Chrome does not allow Bluetooth for that local file, open it from
+an HTTPS origin in Chrome instead. A desktop `localhost` address is only
+accessible on the desktop. For a USB debugging
+session, `adb reverse tcp:8765 tcp:8765` forwards Android Chrome's localhost
+to the desktop server. No native app or internet connection is required in
+that setup. The Bluetooth chooser requires a browser that supports Web
+Bluetooth and a secure context, such as a local file that the browser trusts,
+localhost, or HTTPS.
+
+Wake MyKey, pair it in the host's Bluetooth settings, hold GPIO5 to open
+discovery, then choose **Connect MyKey**. Disconnect it from other hosts first. If it is already paired but the
+browser cannot find the settings service after a firmware update, forget it
+and pair again so the host reads the updated Bluetooth service table.
+
+- **Keyboard:** Change the four directions and center click, select repeat
+  behavior, or load the Reading preset for single Page Up / Page Down taps.
+- **Pointer:** Adjust speed and the joystick dead zone.
+- **Calibration:** Start readings, release the stick and capture center,
+  then sweep the full travel and use the measured extremes. Each side of
+  each axis scales with its own measured travel. Pointer and keyboard input
+  continue during live readings.
+- **Power:** Configure the existing deep-sleep timeout.
+- **Companion session:** Configure hold and discovery times, the browser's
+  five-minute idle timeout, and whether the companion closes after Apply.
+- **Blue LED:** Configure startup, activity, discovery, and mode indications.
+  By default it lights for two seconds on power-up, flashes once on input,
+  pulses during discovery, and blinks twice for mouse or three times for
+  keyboard. It is dark while connected and idle. The red power LED is separate.
+
+Choose **Apply to MyKey** to save settings on the remote. Changes to joystick
+controls take effect once the stick and buttons are at rest. By default the
+browser closes its settings session after a confirmed save or five minutes of
+page inactivity; it does not ask the ESP32 to disconnect the HID host. Unsaved
+form values remain on the page after an idle disconnect. Settings survive power
+cycles and work without the companion connected. Named profiles are saved in
+the current browser and are applied manually; only the active settings are
+stored on the remote.

@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>MyKey Companion</title>
+<style>
+:root{font-family:system-ui,-apple-system,sans-serif;color:#192d28;background:#f3f5ef;--green:#174e3d;--soft:#52665b;--line:#dce5d9;--paper:#fff;--mint:#e6f1e8}
+*{box-sizing:border-box}body{margin:0}header{background:#fff;border-bottom:1px solid var(--line)}.top{max-width:960px;margin:auto;padding:16px 24px;display:flex;align-items:center;justify-content:space-between;gap:12px}.brand{font-size:21px;font-weight:800;letter-spacing:-.04em}.brand-mark{display:inline-grid;place-items:center;background:var(--green);color:white;width:34px;height:34px;border-radius:10px;margin-right:8px;font-size:16px}.status{display:flex;gap:7px;align-items:center;font-size:14px;color:var(--soft)}.dot{width:8px;height:8px;border-radius:50%;background:#9caba0}.dot[data-on=true]{background:#27865e}.shell{max-width:960px;margin:auto;padding:24px}.hero{padding:28px 30px;background:#143e32;border-radius:22px;color:#fff;display:flex;justify-content:space-between;align-items:center;gap:24px}.hero h1{font-size:clamp(26px,4.5vw,43px);letter-spacing:-.055em;margin:0 0 6px;line-height:1.05}.hero p{margin:0;color:#d3e6dc;font-size:15px;max-width:450px}button,input,select{font:inherit}button{border:1px solid transparent;border-radius:10px;padding:10px 14px;font-size:14px;font-weight:700;cursor:pointer}.primary{background:var(--green);color:#fff}.hero button{background:#d8f2db;color:#143e32;white-space:nowrap}.secondary{background:#fff;border-color:var(--line);color:#25473a}button:hover:not(:disabled){filter:brightness(.94)}button:disabled{opacity:.45;cursor:not-allowed}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #73b7a3;outline-offset:3px}.message{min-height:1.5em;margin:15px 0 9px;font-size:14px;color:#465b4f}.message[data-error=true]{color:#983529}.grid{display:grid;grid-template-columns:minmax(0,1.18fr) minmax(0,1fr);gap:16px;align-items:start}.card{border:1px solid var(--line);background:var(--paper);border-radius:17px;padding:21px}.card h2{margin:0 0 5px;font-size:21px;letter-spacing:-.03em}.card p{color:var(--soft);font-size:14px;line-height:1.5;margin:4px 0 16px}.stack{display:grid;gap:16px}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.row input[type=text]{flex:1;min-width:115px}.form{display:grid;grid-template-columns:1fr 1fr;gap:10px}.field{display:grid;gap:5px;font-size:13px;font-weight:650}.labels{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;text-align:right}.labels th,.labels td{padding:7px 4px;border-bottom:1px solid #edf0eb;font-size:12px}.labels th:first-child,.labels td:first-child{text-align:left}.labels input{width:65px;padding:7px 4px;text-align:right}input[type=number],input[type=text],select{border:1px solid var(--line);background:#f7faf6;border-radius:8px;padding:7px 8px;min-height:38px;color:inherit;width:100%}.control{display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center;margin-top:13px;font-size:14px}.control input{grid-column:1/-1;accent-color:var(--green);width:100%;margin:0}.pill{background:var(--mint);color:#235042;border-radius:8px;padding:4px 7px;font-size:12px;font-variant-numeric:tabular-nums}.checks{font-size:14px;display:flex;align-items:center;gap:8px;margin-top:15px}.checks input{accent-color:var(--green)}.capture{margin-top:12px}.live{display:grid;grid-template-columns:66px 1fr;gap:12px;align-items:center;background:#edf4ed;border-radius:11px;padding:8px 12px;margin:12px 0}.pad{position:relative;border:1px solid #becfc4;width:62px;height:62px;border-radius:11px;background:linear-gradient(transparent 49%,#cbd8cd 49% 51%,transparent 51%),linear-gradient(90deg,transparent 49%,#cbd8cd 49% 51%,transparent 51%)}#cursor{position:absolute;left:50%;top:50%;width:9px;height:9px;border-radius:50%;background:#297857;transform:translate(-50%,-50%)}#live{font-size:13px;color:#355345;font-variant-numeric:tabular-nums}.footer{background:#e6efe6;border:1px solid #d5e6d7;border-radius:13px;padding:13px 16px;margin-top:16px;display:flex;justify-content:space-between;align-items:center;gap:10px}.footer small{color:#41594c}.hide{display:none!important}@media(max-width:690px){.grid{grid-template-columns:1fr}.shell{padding:14px}.top{padding:12px 14px}.hero{padding:22px;align-items:flex-start;flex-direction:column;gap:14px}.footer{flex-wrap:wrap}.footer small{flex:1 0 100%}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header><div class="top"><span class="brand"><span class="brand-mark" aria-hidden="true">M</span>MyKey</span><div class="status"><i class="dot" id="dot" data-on="false" aria-hidden="true"></i><span id="connection">Disconnected</span></div></div></header>
+<main class="shell">
+<section class="hero"><div><h1>MyKey Companion</h1><p>Calibrate your joystick, set your shortcuts, and save your preferences on the remote.</p></div><button id="connect" type="button">Connect MyKey</button></section>
+<div id="message" class="message" role="status" aria-live="polite">Wake MyKey, then hold GPIO5 to open companion discovery (5 seconds by default).</div>
+<div class="grid">
+  <div class="stack">
+    <section class="card"><h2>Keyboard mappings</h2><p>Choose an action for each gesture in keyboard mode.</p>
+      <div class="form" id="key-fields"></div>
+      <label class="checks"><input id="repeat" type="checkbox" checked> Repeat directional keys when held</label>
+    </section>
+    <section class="card"><h2>Profiles</h2><p>Profiles store key mappings and repeat behavior in this browser. Load a profile, then apply it to MyKey.</p>
+      <label class="field">Profile<select id="profiles"></select></label>
+      <div class="row capture"><button class="secondary" id="load-profile">Load</button><button class="secondary" id="delete-profile">Delete</button></div>
+      <div class="row capture"><input id="profile-name" type="text" maxlength="32" placeholder="New profile name" aria-label="New profile name"><button class="secondary" id="save-profile">Save profile</button></div>
+    </section>
+    <section class="card"><h2>Power settings</h2><p>After this period of inactivity, MyKey sleeps until you press GPIO5. Use 0 to keep it awake.</p>
+      <label class="field">Idle timeout in seconds<input id="idle" type="number" inputmode="numeric" min="0" max="86400" value="900" step="1"></label>
+    </section>
+    <section class="card"><h2>Companion session</h2><p>A short GPIO5 press switches modes. A hold opens discovery while input stays active.</p>
+      <div class="form" id="session-fields"></div>
+      <label class="checks"><input id="close-after" type="checkbox" checked> Close after Apply</label>
+    </section>
+  </div>
+  <div class="stack">
+    <section class="card"><h2>Pointer and dead zone</h2><p>Set pointer speed and how far you need to move the stick before it responds.</p>
+      <label class="control" for="speed">Pointer speed <output id="speed-value" for="speed" class="pill">12</output><input id="speed" type="range" min="1" max="24" value="12"></label>
+      <label class="control" for="dead">Dead zone <output id="dead-value" for="dead" class="pill">17%</output><input id="dead" type="range" min="5" max="45" value="17"></label>
+    </section>
+    <section class="card"><h2>Joystick calibration</h2><p>Start live readings. Release the stick and capture center, then sweep it around its full edge to record both extremes.</p>
+      <div class="live"><div class="pad" aria-hidden="true"><span id="cursor"></span></div><span id="live">Live readings are off.</span></div>
+      <div class="row capture"><button class="secondary" id="stream">Start readings</button><button class="secondary" id="center">Capture center</button><button class="secondary" id="sweep">Start full sweep</button></div>
+      <table class="labels"><thead><tr><th scope="col">Axis</th><th scope="col">Min</th><th scope="col">Center</th><th scope="col">Max</th></tr></thead><tbody id="axis-fields"></tbody></table>
+    </section>
+    <section class="card"><h2>Blue status LED</h2><p>Choose which events light the LED and how long each pulse lasts.</p>
+      <div id="led-flags"></div>
+      <div class="form capture" id="led-fields"></div>
+    </section>
+  </div>
+</div>
+<div class="footer"><small>Changes take effect on MyKey when you apply them.</small><button class="secondary" id="reload">Reload device</button><button class="primary" id="apply">Apply to MyKey</button></div>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const prefix = "7fdc000";
+const suffix = "-9c13-49cf-8e97-a58d6434abfe";
+const uuid = n => prefix + n + suffix;
+const defaults = {axes:[22,2156,4095,0,2120,4095], dead:17, speed:12, repeat:true, keys:[80,79,82,81,40], idle:900,
+  feedback:{flags:63,holdMs:5000,discoverySeconds:60,idleSeconds:300,startupMs:2000,activityMs:55,
+    discoveryPeriodMs:2000,discoveryPulseMs:60,modePulseMs:90,mouseCount:2,keyboardCount:3}};
+const sessionOptions=[
+  ["holdMs","GPIO5 hold (ms)",2000,12000], ["discoverySeconds","Discovery (seconds)",15,180],
+  ["idleSeconds","Companion idle (seconds)",30,1800]
+];
+const ledOptions=[
+  ["startupMs","Startup light (ms)",0,5000], ["activityMs","Activity pulse (ms)",20,250],
+  ["discoveryPeriodMs","Discovery interval (ms)",500,5000], ["discoveryPulseMs","Discovery pulse (ms)",25,250],
+  ["modePulseMs","Mode pulse (ms)",40,250], ["mouseCount","Mouse blinks",1,8],
+  ["keyboardCount","Keyboard blinks",1,8]
+];
+const feedbackOptions=[...sessionOptions,...ledOptions];
+const keyNames = new Map([[0,"None"],[40,"Enter"],[41,"Escape"],[43,"Tab"],[44,"Space"],[74,"Home"],[75,"Page Up"],[77,"End"],[78,"Page Down"],[79,"Right Arrow"],[80,"Left Arrow"],[81,"Down Arrow"],[82,"Up Arrow"],[233,"Volume Up"],[234,"Volume Down"]]);
+for(let i=0;i<26;i++) keyNames.set(4+i,String.fromCharCode(65+i));
+const presets = [{name:"General",keys:defaults.keys,repeat:true},{name:"Reading",keys:[75,78,75,78,40],repeat:false}];
+const labels = ["Left","Right","Up","Down","Center click"];
+const axesLabels = ["X minimum","X center","X maximum","Y minimum","Y center","Y maximum"];
+let device, chars, busy=false, cancelOperation, streamToken=0, streaming=false, recent=[], sweep=null;
+let sessionIdleSeconds=defaults.feedback.idleSeconds, lastPageActivity=0, idleTimer;
+let custom = [];
+try {
+  custom = JSON.parse(localStorage.getItem("mykey.profiles.v1") || "[]");
+  if (!Array.isArray(custom)) custom = [];
+  custom = custom.filter(p => typeof p?.name === "string" && Array.isArray(p.keys) &&
+    p.keys.length === 5 && p.keys.every(k => keyNames.has(k)) && typeof p.repeat === "boolean");
+} catch (_) { custom = []; }
+
+const keyFields = labels.map(label => {
+  const parent=document.createElement("label"), select=document.createElement("select");
+  parent.className="field"; parent.textContent=label;
+  for (const [key,name] of keyNames) select.add(new Option(name,key));
+  parent.append(select); $("key-fields").append(parent);
+  return select;
+});
+const axisFields = [];
+function makeNumbers(options,container) {
+  for(const [id,label,min,max] of options) {
+    const field=document.createElement("label"), input=document.createElement("input");
+    field.className="field"; field.textContent=label;
+    input.id=id; input.type="number"; input.inputMode="numeric"; input.min=min; input.max=max;
+    input.step=1; field.append(input); $(container).append(field);
+  }
+}
+makeNumbers(sessionOptions,"session-fields");
+makeNumbers(ledOptions,"led-fields");
+const flagInputs=["Enable status LED","Blink on input","Light at startup","Blink during discovery","Blink on mode change"].map(name=>{
+  const label=document.createElement("label"), input=document.createElement("input");
+  label.className="checks"; input.type="checkbox";
+  label.append(input,document.createTextNode(name)); $("led-flags").append(label);
+  return input;
+});
+flagInputs.push($("close-after"));
+for (let i=0;i<2;i++) {
+  const row=document.createElement("tr"), head=document.createElement("th");
+  head.textContent=i?"Y":"X"; head.scope="row"; row.append(head);
+  for(let j=0;j<3;j++) {
+    const td=document.createElement("td"), field=document.createElement("input");
+    field.type="number"; field.min=0; field.max=4095; field.step=1; field.inputMode="numeric";
+    field.setAttribute("aria-label",axesLabels[i*3+j]); td.append(field); row.append(td); axisFields.push(field);
+  }
+  $("axis-fields").append(row);
+}
+function message(text,error=false) {
+  $("message").textContent=text; $("message").dataset.error=error;
+}
+function render() {
+  $("connection").textContent=chars?"Connected":busy?"Connecting / working":"Disconnected";
+  $("dot").dataset.on=!!chars;
+  $("connect").textContent=chars?"Disconnect":"Connect MyKey";
+  $("connect").disabled=busy;
+  $("apply").disabled=$("reload").disabled=busy||!chars||!!sweep;
+  $("stream").disabled=busy||!chars;
+  $("stream").textContent=streaming?"Stop readings":"Start readings";
+  $("center").disabled=busy||!streaming||recent.length<5||!!sweep;
+  $("sweep").disabled=busy||!streaming||recent.length<1;
+  $("sweep").textContent=sweep?"Use measured extremes":"Start full sweep";
+  $("delete-profile").disabled=Number($("profiles").value)<presets.length;
+}
+function put(data) {
+  data.axes.forEach((v,i)=>axisFields[i].value=v);
+  data.keys.forEach((v,i)=>{
+    if (!keyNames.has(v)) keyFields[i].add(new Option("HID key 0x"+v.toString(16),v));
+    keyFields[i].value=v;
+  });
+  $("repeat").checked=data.repeat; $("dead").value=data.dead; $("speed").value=data.speed;
+  $("idle").value=data.idle;
+  for(const [id] of feedbackOptions) $(id).value=data.feedback[id];
+  flagInputs.forEach((field,i)=>field.checked=!!(data.feedback.flags&(1<<i)));
+  sliderLabels();
+}
+function sliderLabels() {
+  $("speed-value").value=$("speed").value;
+  $("dead-value").value=$("dead").value+"%";
+}
+$("speed").oninput=$("dead").oninput=sliderLabels;
+function validateAxes(a) {
+  for (const v of a) if(!Number.isInteger(v)||v<0||v>4095) throw Error("Each calibration value must be a number from 0 to 4095.");
+  for(let i=0;i<6;i+=3) if(a[i+1]-a[i]<100||a[i+2]-a[i+1]<100)
+    throw Error("Each axis needs at least 100 counts of travel on both sides of center. Sweep the stick fully and capture center again.");
+}
+function draft() {
+  const a=axisFields.map(f=>f.valueAsNumber); validateAxes(a);
+  const idle=$("idle").valueAsNumber;
+  if(!Number.isInteger(idle)||(idle!==0&&(idle<30||idle>86400))) throw Error("Idle timeout must be 0 or 30–86,400 seconds.");
+  const feedback={flags:0};
+  flagInputs.forEach((field,i)=>{ if(field.checked) feedback.flags|=1<<i; });
+  for(const [id,label,min,max] of feedbackOptions) {
+    const value=$(id).valueAsNumber;
+    if(!Number.isInteger(value)||value<min||value>max) throw Error(label+" must be "+min+"–"+max+".");
+    feedback[id]=value;
+  }
+  return {axes:a, keys:keyFields.map(f=>Number(f.value)), repeat:$("repeat").checked,
+    idle, dead:Number($("dead").value),speed:Number($("speed").value), feedback};
+}
+function encode(data) {
+  const bytes=new Uint8Array(20), view=new DataView(bytes.buffer);
+  bytes[0]=1;
+  data.axes.forEach((v,i)=>view.setUint16(1+i*2,v,true));
+  bytes[13]=data.dead; bytes[14]=data.speed|(data.repeat?0:128);
+  data.keys.forEach((v,i)=>bytes[15+i]=v);
+  return bytes;
+}
+function encodeFeedback(data) {
+  const bytes=new Uint8Array(20), view=new DataView(bytes.buffer);
+  bytes[0]=1; bytes[1]=data.flags;
+  feedbackOptions.slice(0,8).forEach(([id],i)=>view.setUint16(2+i*2,data[id],true));
+  bytes[18]=data.mouseCount; bytes[19]=data.keyboardCount;
+  return bytes;
+}
+function decodeFeedback(input) {
+  if(input.byteLength!==20||input.getUint8(0)!==1) throw Error("Unsupported companion options format.");
+  const data={flags:input.getUint8(1),mouseCount:input.getUint8(18),keyboardCount:input.getUint8(19)};
+  feedbackOptions.slice(0,8).forEach(([id],i)=>data[id]=input.getUint16(2+i*2,true));
+  return data;
+}
+function decode(input,idle,feedback) {
+  if(input.byteLength!==20||input.getUint8(0)!==1||idle.byteLength!==4) throw Error("This firmware uses a different MyKey settings format.");
+  const packed=input.getUint8(14);
+  return {axes:Array.from({length:6},(_,i)=>input.getUint16(1+i*2,true)),
+    dead:input.getUint8(13),speed:packed&31,repeat:!(packed&128),
+    keys:Array.from({length:5},(_,i)=>input.getUint8(15+i)),idle:idle.getUint32(0,true),feedback:decodeFeedback(feedback)};
+}
+function equal(view,bytes) {
+  return view.byteLength===bytes.length&&bytes.every((v,i)=>view.getUint8(i)===v);
+}
+const pause = ms => new Promise(resolve=>setTimeout(resolve,ms));
+function scheduleIdle() {
+  clearTimeout(idleTimer);
+  if(!chars) return;
+  const left=sessionIdleSeconds*1000-(Date.now()-lastPageActivity);
+  idleTimer=setTimeout(()=>{
+    if(!chars) return;
+    if(busy||Date.now()-lastPageActivity<sessionIdleSeconds*1000) {scheduleIdle();return;}
+    operation(()=>closeSession("Companion closed after inactivity. Your draft is still here."));
+  },Math.max(busy?250:0,left));
+}
+function touched() {lastPageActivity=Date.now();scheduleIdle();}
+for(const event of ["pointerdown","keydown","input"]) document.addEventListener(event,touched,{passive:true});
+document.addEventListener("pointermove",()=>{
+  if(chars&&Date.now()-lastPageActivity>1000) touched();
+},{passive:true});
+document.addEventListener("visibilitychange",scheduleIdle);
+async function closeSession(notice) {
+  const selected=device, io=chars;
+  if(!selected) return;
+  stopReading();
+  await sampleRead.catch(()=>{});
+  try {
+    if(io&&selected.gatt.connected) await io.session.writeValueWithResponse(Uint8Array.of(1));
+  } catch (_) {
+    // The discovery window also expires on the device without this command.
+  } finally {
+    if(device===selected) {
+      chars=null; device=null; clearTimeout(idleTimer);
+      if(selected.gatt.connected) selected.gatt.disconnect();
+      message(notice); render();
+    }
+  }
+}
+function stopReading() {
+  streaming=false; sweep=null; recent=[]; streamToken++;
+  $("live").textContent="Live readings are off.";
+  render();
+}
+let sampleRead = Promise.resolve();
+async function operation(work) {
+  if (busy) return;
+  busy=true; render();
+  let timer;
+  try {
+    await Promise.race([work(), new Promise((_,reject)=>{
+      cancelOperation=reject;
+      timer=setTimeout(()=>reject(Error("Bluetooth operation timed out. Try reconnecting.")),25000);
+    })]);
+  } catch(e) {
+    if (e.name!=="NotFoundError") message(e.message || String(e),true);
+    else message("No connection made. Wake MyKey and try again.");
+    if (!chars || !device?.gatt.connected || /timed out/.test(e.message)) {
+      chars=null; if(device?.gatt.connected) device.gatt.disconnect();
+    }
+  } finally {
+    clearTimeout(timer); cancelOperation=null; busy=false; render();
+  }
+}
+async function loadDevice(io) {
+  const controls = await io.config.readValue();
+  const idle = await io.idle.readValue();
+  const feedback = await io.feedback.readValue();
+  const data=decode(controls,idle,feedback);
+  sessionIdleSeconds=data.feedback.idleSeconds;
+  put(data);
+}
+$("connect").onclick=async()=>{
+  if(chars) { operation(()=>closeSession("Companion disconnected.")); return; }
+  if(!navigator.bluetooth) {
+    message("Open this file in Chrome or Edge over HTTPS or localhost to use Bluetooth.",true); return;
+  }
+  let selected;
+  busy=true; render();
+  try {
+    selected=await navigator.bluetooth.requestDevice({
+      filters:[{services:[uuid(1)]}]
+    });
+  } catch(e) {
+    message(e.name==="NotFoundError" ? "No device selected. Wake MyKey, then hold GPIO5 to open discovery." : e.message,true);
+    return;
+  } finally {
+    busy=false; render();
+  }
+  operation(async()=>{
+    device=selected;
+    selected.addEventListener("gattserverdisconnected",()=>{
+      if(device!==selected) return;
+      chars=null; stopReading();
+      if(cancelOperation) cancelOperation(Error("MyKey disconnected. Wake it and reconnect."));
+      message("MyKey disconnected. Wake it and reconnect when needed.");
+      render();
+    },{once:true});
+    const gatt=await selected.gatt.connect();
+    let service;
+    try { service=await gatt.getPrimaryService(uuid(1)); }
+    catch (_) { throw Error("Settings service unavailable. Flash the companion firmware; if already installed, forget MyKey in Bluetooth settings and pair again."); }
+    let io;
+    try {
+      io={config:await service.getCharacteristic(uuid(2)),sample:await service.getCharacteristic(uuid(3)),
+        idle:await service.getCharacteristic(uuid(4)),feedback:await service.getCharacteristic(uuid(5)),
+        session:await service.getCharacteristic(uuid(6))};
+    } catch (error) {
+      if(error.name!=="NotFoundError") throw error;
+      throw Error("MyKey is missing the current settings controls. If the latest firmware is installed, forget MyKey in Bluetooth settings and pair again to refresh the service list.");
+    }
+    await loadDevice(io);
+    chars=io;
+    touched();
+    message("Connected. Settings loaded from MyKey.");
+  });
+};
+$("reload").onclick=()=>{
+  if(!chars) return;
+  stopReading();
+  operation(async()=>{ await sampleRead.catch(()=>{}); await loadDevice(chars); message("Settings reloaded from MyKey."); });
+};
+$("apply").onclick=()=>{
+  if(!chars) return;
+  let data;
+  try { data=draft(); } catch(e) {message(e.message,true);return;}
+  stopReading();
+  operation(async()=>{
+    const io=chars, bytes=encode(data), idle=new Uint8Array(4);
+    new DataView(idle.buffer).setUint32(0,data.idle,true);
+    await sampleRead.catch(()=>{});
+    await io.config.writeValueWithResponse(bytes);
+    if(!equal(await io.config.readValue(),bytes)) throw Error("MyKey did not save the control settings.");
+    await io.idle.writeValueWithResponse(idle);
+    if(!equal(await io.idle.readValue(),idle)) throw Error("Controls saved, but the timeout was not saved.");
+    const feedback=encodeFeedback(data.feedback);
+    await io.feedback.writeValueWithResponse(feedback);
+    if(!equal(await io.feedback.readValue(),feedback)) throw Error("Controls and power saved, but the companion options were not saved.");
+    sessionIdleSeconds=data.feedback.idleSeconds;
+    touched();
+    if(data.feedback.flags&32) await closeSession("Settings saved on MyKey. Companion closed.");
+    else message("Settings saved on MyKey.");
+  });
+};
+$("stream").onclick=async()=>{
+  if(streaming) { stopReading(); return; }
+  if(!chars) return;
+  const token=++streamToken;
+  const io=chars;
+  streaming=true; recent=[]; sweep=null; render();
+  await sampleRead.catch(()=>{});
+  while(streaming&&token===streamToken) {
+    try {
+      sampleRead=io.sample.readValue();
+      const sample=await sampleRead;
+      if(token!==streamToken) break;
+      const x=sample.getUint16(0,true), y=sample.getUint16(2,true);
+      recent.push([x,y]); if(recent.length>8) recent.shift();
+      if(sweep) {
+        sweep[0]=Math.min(sweep[0],x); sweep[1]=Math.max(sweep[1],x);
+        sweep[2]=Math.min(sweep[2],y); sweep[3]=Math.max(sweep[3],y);
+      }
+      $("cursor").style.left=(x/4095*90+5)+"%"; $("cursor").style.top=(y/4095*90+5)+"%";
+      $("live").textContent=sweep ? "X "+sweep[0]+"–"+sweep[1]+" · Y "+sweep[2]+"–"+sweep[3] : "X "+x+" · Y "+y;
+      render();
+    } catch(e) {
+      if(token===streamToken) { stopReading(); message("Couldn't read the joystick. Check the Bluetooth connection.",true); }
+    }
+    await pause(130);
+  }
+};
+$("center").onclick=()=>{
+  if(recent.length<5) return;
+  const spread=i=>Math.max(...recent.map(p=>p[i]))-Math.min(...recent.map(p=>p[i]));
+  if(spread(0)>50||spread(1)>50) {message("Hold the stick still at center for a moment.",true);return;}
+  for(let i=0;i<2;i++) axisFields[i*3+1].value=Math.round(recent.reduce((sum,p)=>sum+p[i],0)/recent.length);
+  message("Center captured. Start a full sweep to capture minimum and maximum.");
+};
+$("sweep").onclick=()=>{
+  if(sweep) {
+    const trial=axisFields.map(f=>f.valueAsNumber);
+    [trial[0],trial[2],trial[3],trial[5]]=sweep;
+    try { validateAxes(trial); } catch(e) {message("Keep sweeping. "+e.message,true);return;}
+    trial.forEach((v,i)=>axisFields[i].value=v);
+    sweep=null; message("Full travel captured. Apply to save calibration on MyKey.");
+  } else if(recent.length) {
+    const [x,y]=recent[recent.length-1]; sweep=[x,x,y,y];
+    message("Sweep all four edges slowly, then choose Use measured extremes.");
+  }
+  render();
+};
+function profiles(select=0) {
+  $("profiles").replaceChildren();
+  [...presets,...custom].forEach((p,i)=>$("profiles").add(new Option(p.name,i)));
+  $("profiles").value=select; render();
+}
+$("profiles").onchange=render;
+$("load-profile").onclick=()=>{
+  const profile=[...presets,...custom][Number($("profiles").value)];
+  if(!profile) return;
+  profile.keys.forEach((key,i)=>keyFields[i].value=key);
+  $("repeat").checked=profile.repeat;
+  message("Loaded "+profile.name+". Apply to send it to MyKey.");
+};
+function storeProfiles(next,selection,notice) {
+  try { localStorage.setItem("mykey.profiles.v1",JSON.stringify(next)); }
+  catch (_) { message("This browser couldn't save profiles locally.",true); return; }
+  custom=next; profiles(selection); message(notice);
+}
+$("save-profile").onclick=()=>{
+  const name=$("profile-name").value.trim();
+  if(!name) {message("Enter a profile name.",true);return;}
+  const profile={name,keys:keyFields.map(f=>Number(f.value)),repeat:$("repeat").checked};
+  const next=[...custom], previous=next.findIndex(p=>p.name===name);
+  const index=previous<0?next.length:previous; next[index]=profile;
+  storeProfiles(next,presets.length+index,"Saved "+name+" in this browser.");
+};
+$("delete-profile").onclick=()=>{
+  const i=Number($("profiles").value)-presets.length;
+  if(i>=0) storeProfiles(custom.filter((_,j)=>j!==i),0,"Profile deleted.");
+};
+put(defaults); profiles();
+if(!navigator.bluetooth) message("Bluetooth requires Chrome or Edge in a secure context. You can still edit profiles offline.");
+</script>
+</body>
+</html>

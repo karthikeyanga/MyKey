@@ -1,4 +1,5 @@
 #include "hid.h"
+#include "settings_service.h"
 #include <Arduino.h>
 #include <NimBLEDevice.h>
 #include <NimBLEHIDDevice.h>
@@ -37,6 +38,13 @@ std::unique_ptr<NimBLEHIDDevice> device;
 std::atomic<uint16_t> connection{kNoConnection};
 std::atomic<bool> encrypted{false};
 std::atomic<uint8_t> subscriptions{0};
+bool discoveryEnabled = false;
+bool advertisedWhileConnected = false;
+bool advertisedWithSettings = false;
+uint32_t discoveryAttemptAt = 0;
+uint32_t discoveryStartedAt = 0;
+uint32_t discoveryDurationMs = 0;
+std::atomic<bool> discoveryCloseRequested{false};
 
 bool acceptPeer(uint16_t handle) {
   uint16_t expected = kNoConnection;
@@ -94,6 +102,24 @@ bool send(hid::Report report, const uint8_t *data, size_t size) {
   return peer != kNoConnection && hid::ready(report) &&
          inputs[reportId(report)]->notify(data, size, peer);
 }
+
+bool startDiscovery(bool connected, bool settingsOpen) {
+  auto *advertising = NimBLEDevice::getAdvertising();
+  if (settingsOpen != advertisedWithSettings) {
+    const bool changed = settingsOpen ? advertising->addServiceUUID(settingsService::kUuid)
+                                      : advertising->removeServiceUUID(settingsService::kUuid);
+    if (!changed) return false;
+    advertisedWithSettings = settingsOpen;
+  }
+  // Units are 0.625 ms. Keep discovery available on the current HID host,
+  // but use fewer radio events once that host has connected.
+  advertising->setMinInterval(connected ? 1280 : 160);
+  advertising->setMaxInterval(connected ? 1600 : 240);
+  if (!advertising->start()) return false;
+  advertisedWhileConnected = connected;
+  Serial.printf("BLE discovery active (%s)\n", connected ? "HID host connected" : "waiting for host");
+  return true;
+}
 }
 
 bool hid::begin(const char *name) {
@@ -103,7 +129,7 @@ bool hid::begin(const char *name) {
 
   auto *server = NimBLEDevice::createServer();
   server->setCallbacks(&serverCallbacks, false);
-  server->advertiseOnDisconnect(true);
+  server->advertiseOnDisconnect(false);
   device.reset(new NimBLEHIDDevice(server));
   device->setManufacturer(name);
   device->setHidInfo(0, 0x02);
@@ -118,23 +144,28 @@ bool hid::begin(const char *name) {
   inputs[1]->setValue(neutral, 8);
   inputs[2]->setValue(neutral, 3);
   inputs[3]->setValue(neutral, 1);
+  if (!settingsService::add(server)) return false;
   if (!server->start()) return false;
+  settingsService::announceChanges();
 
   auto *advertising = NimBLEDevice::getAdvertising();
   advertising->setAppearance(0x03C0); // Generic HID: keyboard and mouse.
-  advertising->addServiceUUID(device->getHidService()->getUUID());
+  if (!advertising->addServiceUUID(device->getHidService()->getUUID())) return false;
+  advertisedWithSettings = false;
   advertising->enableScanResponse(true);
-  advertising->setName(name);
-  // BLE advertising interval units are 0.625 ms. Limit idle radio traffic
-  // while disconnected without holding up the next connection for long.
-  advertising->setMinInterval(160); // 100 ms.
-  advertising->setMaxInterval(240); // 150 ms.
-  if (!advertising->start()) return false;
+  NimBLEAdvertisementData response;
+  if (!response.setName(name) || !advertising->setScanResponseData(response)) return false;
+  discoveryDurationMs = 0;
+  discoveryCloseRequested = false;
+  discoveryAttemptAt = millis();
+  discoveryEnabled = startDiscovery(false, false);
+  if (!discoveryEnabled) return false;
   Serial.printf("BLE advertising as %s (keyboard and mouse)\n", name);
   return true;
 }
 
 bool hid::stop() {
+  discoveryEnabled = false;
   if (!NimBLEDevice::deinit(true)) return false;
   encrypted = false;
   subscriptions = 0;
@@ -143,6 +174,39 @@ bool hid::stop() {
   device.reset();
   return true;
 }
+
+void hid::maintainDiscovery(uint32_t now) {
+  const bool closeRequested = discoveryCloseRequested.exchange(false);
+  if (discoveryDurationMs && (closeRequested || now - discoveryStartedAt >= discoveryDurationMs)) {
+    discoveryDurationMs = 0;
+    discoveryAttemptAt = now - 500;
+  }
+  if (!discoveryEnabled || now - discoveryAttemptAt < 500) return;
+  discoveryAttemptAt = now;
+  const bool connected = connection.load() != kNoConnection;
+  const bool settingsOpen = discoveryDurationMs != 0;
+  auto *advertising = NimBLEDevice::getAdvertising();
+  if (connected && !settingsOpen) {
+    if (advertising->isAdvertising() && advertising->stop()) Serial.println("BLE companion discovery closed; HID stays connected");
+    return;
+  }
+  if (advertising->isAdvertising()) {
+    if ((connected == advertisedWhileConnected && settingsOpen == advertisedWithSettings) ||
+        !advertising->stop()) return;
+  }
+  startDiscovery(connected, settingsOpen);
+}
+
+void hid::openDiscovery(uint32_t now, uint16_t seconds) {
+  discoveryStartedAt = now;
+  discoveryDurationMs = uint32_t(seconds) * 1000;
+  discoveryAttemptAt = now - 500;
+  Serial.printf("BLE companion discovery open for %u s\n", seconds);
+}
+
+void hid::closeDiscovery() { discoveryCloseRequested = true; }
+
+bool hid::isDiscovering() { return discoveryEnabled && NimBLEDevice::getAdvertising()->isAdvertising(); }
 
 bool hid::ready(Report report) {
   return encrypted && (subscriptions.load() & (1u << reportId(report)));

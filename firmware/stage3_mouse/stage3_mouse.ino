@@ -3,7 +3,11 @@
 #include <esp_sleep.h>
 #include "../stage1_input/config.h"
 #include "connected_power.h"
+#include "control_settings.h"
+#include "settings_service.h"
 #include "hid.h"
+#include "feedback_settings.h"
+#include "status_led.h"
 #include "power_settings.h"
 #include "sleep_check.h"
 
@@ -20,12 +24,11 @@ constexpr uint32_t kFirstRepeatMs = 450;
 constexpr uint32_t kShallowRepeatMs = 280;
 constexpr uint32_t kDeepRepeatMs = 100;
 constexpr int kFullDeflection = 2048;
-constexpr int kMouseMaxStep = 12;
-constexpr int kReleaseZone = calibration::kDeadZone / 2;
-constexpr uint8_t kLeft = 0x50;
-constexpr uint8_t kRight = 0x4F;
-constexpr uint8_t kUp = 0x52;
-constexpr uint8_t kDown = 0x51;
+enum Direction : uint8_t { Left, Right, Up, Down, NoDirection };
+controlSettings::Config controls;
+int deadZone;
+int releaseZone;
+Direction repeatDirection = NoDirection;
 
 struct Button {
   uint8_t pin;
@@ -57,6 +60,11 @@ Button mode{pins::kButton1};
 Button secondary{pins::kButton2};
 
 bool mouseMode = true;
+bool modePressTracked = false;
+bool modeWasHeld = false;
+uint32_t modePressedAt = 0;
+uint16_t modeHoldMs = 5000;
+bool activityDeflected = false;
 RTC_DATA_ATTR bool resumeIdleMode = false;
 RTC_DATA_ATTR bool savedMouseMode = true;
 uint32_t lastActivityAt = 0;
@@ -93,18 +101,17 @@ bool neutralize() {
   if (!(keysReleased && consumerReleased && mouseReleased)) return false;
   sentArrow = pendingArrow = repeatArrow = sentAction = pendingAction = sentConsumer = pendingConsumer = 0;
   repeatStarted = pendingArrowIsRepeat = false;
+  repeatDirection = NoDirection;
   stickLatched = settlingAtCenter = false;
   previousMouseButtons = 0;
   tracingMouseRelease = false;
   return true;
 }
 
-int8_t mouseStep(int offset, int negativeTravel, int positiveTravel) {
-  const int distance = abs(offset) - calibration::kDeadZone;
+int8_t mouseStep(int offset) {
+  const int distance = abs(offset) - deadZone;
   if (distance <= 0) return 0;
-  const int travel = offset < 0 ? negativeTravel : positiveTravel;
-  const int range = max(1, travel - calibration::kDeadZone);
-  const int step = min(kMouseMaxStep, 1 + (kMouseMaxStep - 1) * distance / range);
+  const int step = 1 + (controls.pointerSpeed - 1) * distance / (kFullDeflection - deadZone);
   return static_cast<int8_t>(offset < 0 ? -step : step);
 }
 
@@ -133,10 +140,8 @@ void updateMouse(int x, int y, uint32_t now) {
     Serial.printf("[%lu] HID mouse buttons=0x%02x\n", now, buttons);
     return;
   }
-  const int8_t dx = mouseStep(x, calibration::kCenterX - calibration::kMinX,
-                             calibration::kMaxX - calibration::kCenterX);
-  const int8_t dy = mouseStep(y, calibration::kCenterY - calibration::kMinY,
-                             calibration::kMaxY - calibration::kCenterY);
+  const int8_t dx = mouseStep(x);
+  const int8_t dy = mouseStep(y);
   if (dx == 0 && dy == 0) return;
   lastMouseAt = now;
   const bool sent = hid::mouse(buttons, dx, dy);
@@ -159,11 +164,11 @@ uint8_t tapUsage(uint8_t sent, uint8_t pending, uint32_t elapsed) {
 }
 
 void updateArrowRepeat(int x, int y, uint32_t now) {
-  if (!repeatArrow) return;
-  const bool horizontal = repeatArrow == kLeft || repeatArrow == kRight;
-  const int along = repeatArrow == kLeft ? -x : repeatArrow == kRight ? x : repeatArrow == kUp ? -y : y;
+  if (!repeatArrow || repeatDirection == NoDirection) return;
+  const bool horizontal = repeatDirection == Left || repeatDirection == Right;
+  const int along = repeatDirection == Left ? -x : repeatDirection == Right ? x : repeatDirection == Up ? -y : y;
   const int across = horizontal ? abs(y) : abs(x);
-  if (secondary.down || along <= calibration::kDeadZone || across > along + kReleaseZone) {
+  if (secondary.down || along <= deadZone || across > along + releaseZone) {
     // A weak deflection or a different direction stops the repeat timer.
     repeatStarted = false;
     repeatSince = now;
@@ -174,8 +179,8 @@ void updateArrowRepeat(int x, int y, uint32_t now) {
     return;
   }
 
-  const int travel = along - calibration::kDeadZone;
-  const int range = kFullDeflection - calibration::kDeadZone;
+  const int travel = along - deadZone;
+  const int range = kFullDeflection - deadZone;
   const uint32_t repeatMs = kShallowRepeatMs - (kShallowRepeatMs - kDeepRepeatMs) * travel / range;
   const uint32_t interval = repeatStarted ? repeatMs : kFirstRepeatMs;
   if (!sentArrow && !pendingArrow && now - repeatSince >= interval) {
@@ -188,7 +193,7 @@ void updateStickGesture(int x, int y, uint32_t now) {
   const int travel = max(abs(x), abs(y));
   if (stickLatched) {
     updateArrowRepeat(x, y, now);
-    if (travel > kReleaseZone) {
+    if (travel > releaseZone) {
       settlingAtCenter = false;
     } else if (!settlingAtCenter) {
       settlingAtCenter = true;
@@ -196,16 +201,25 @@ void updateStickGesture(int x, int y, uint32_t now) {
     } else if (now - centerSince >= kCenterSettleMs) {
       stickLatched = settlingAtCenter = false;
       repeatArrow = 0;
+      repeatDirection = NoDirection;
     }
     return;
   }
-  if (travel <= calibration::kDeadZone) return;
+  if (travel <= deadZone) return;
 
   stickLatched = true;
   const bool horizontal = abs(x) >= abs(y);
   if (!secondary.down) {
-    pendingArrow = horizontal ? (x < 0 ? kLeft : kRight) : (y < 0 ? kUp : kDown);
-    repeatArrow = pendingArrow;
+    const Direction direction = horizontal ? (x < 0 ? Left : Right) : (y < 0 ? Up : Down);
+    const uint8_t key = controls.keys[direction];
+    if (key == 0xe9 || key == 0xea) {
+      pendingConsumer = key == 0xe9 ? 1 : 2;
+      return;
+    }
+    if (!key) return;
+    pendingArrow = key;
+    repeatArrow = controls.repeat ? key : 0;
+    repeatDirection = controls.repeat ? direction : NoDirection;
     repeatSince = now;
     repeatStarted = pendingArrowIsRepeat = false;
     Serial.printf("[%lu] Stick gesture x=%d y=%d arrow=0x%02x\n", now, x, y, pendingArrow);
@@ -218,7 +232,11 @@ void updateStickGesture(int x, int y, uint32_t now) {
 
 void updateKeyboard(int x, int y, bool clicked, uint32_t now) {
   updateStickGesture(x, y, now);
-  if (clicked) pendingAction = secondary.down ? 0x29 : 0x28;
+  if (clicked) {
+    const uint8_t key = secondary.down ? 0x29 : controls.keys[4];
+    if (key == 0xe9 || key == 0xea) pendingConsumer = key == 0xe9 ? 1 : 2;
+    else if (key) pendingAction = key;
+  }
 
   const uint8_t arrow = tapUsage(sentArrow, pendingArrow, now - arrowPressedAt);
   const uint8_t action = tapUsage(sentAction, pendingAction, now - actionPressedAt);
@@ -297,6 +315,12 @@ void setup() {
     mode.changedAt = millis();
   }
   resumeIdleMode = false;
+  feedbackSettings::load();
+  statusLed::begin(millis(), esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_UNDEFINED);
+  controlSettings::load();
+  controls = controlSettings::get();
+  deadZone = kFullDeflection * controls.deadZonePercent / 100;
+  releaseZone = deadZone / 2;
   powerSettings::load();
   idleTimeoutSeconds = powerSettings::idleTimeoutSeconds();
   sleepCheck::reportWake();
@@ -318,6 +342,7 @@ void loop() {
       // Consume GPIO5 as wake only. Its release rearms input.
       mode.candidate = mode.down = digitalRead(mode.pin) == LOW;
       mode.changedAt = millis();
+      modePressTracked = false;
       lastActivityAt = millis();
     } else {
       Serial.println("Sleep check: retry after reports release");
@@ -325,33 +350,77 @@ void loop() {
     return;
   }
   const uint32_t now = millis();
+  const auto feedback = feedbackSettings::get();
   const bool clicked = click.update(now);
-  secondary.update(now);
+  const bool secondaryClicked = secondary.update(now);
   if (mode.update(now)) {
-    armed = false;
-    needsNeutral = true;
-    mouseMode = !mouseMode;
-    Serial.println(mouseMode ? "Mode: mouse" : "Mode: keyboard");
+    modePressTracked = true;
+    modeWasHeld = false;
+    modePressedAt = now;
+    modeHoldMs = feedback.holdMs;
+  }
+  if (modePressTracked && mode.down && mode.candidate && !modeWasHeld &&
+      now - modePressedAt >= modeHoldMs) {
+    modeWasHeld = true;
+    hid::openDiscovery(now, feedback.discoverySeconds);
+  }
+  if (modePressTracked && !mode.down && !mode.candidate) {
+    modePressTracked = false;
+    if (!modeWasHeld) {
+      armed = false;
+      needsNeutral = true;
+      mouseMode = !mouseMode;
+      statusLed::modeChanged(now, mouseMode);
+      Serial.println(mouseMode ? "Mode: mouse" : "Mode: keyboard");
+    }
   }
 
+  hid::maintainDiscovery(now);
   if (needsNeutral && neutralize()) needsNeutral = false;
   const bool bluetoothReady = hid::ready(mouseMode ? hid::Report::Mouse : hid::Report::Keyboard);
   if (!bluetoothReady) armed = false;
   const int rawX = analogRead(pins::kJoystickX);
   const int rawY = analogRead(pins::kJoystickY);
-  const int x = rawX - calibration::kCenterX;
-  const int y = rawY - calibration::kCenterY;
-  const int keyboardX = scaledAxis(x, calibration::kCenterX - calibration::kMinX,
-                                   calibration::kMaxX - calibration::kCenterX);
-  const int keyboardY = scaledAxis(y, calibration::kCenterY - calibration::kMinY,
-                                   calibration::kMaxY - calibration::kCenterY);
-  const bool centered = mouseMode ? max(abs(x), abs(y)) <= kReleaseZone
-                                 : max(abs(keyboardX), abs(keyboardY)) <= kReleaseZone;
-  const uint32_t configuredTimeout = powerSettings::idleTimeoutSeconds();
+  settingsService::sample(rawX, rawY);
   const bool controlsHeld = click.candidate || click.down || secondary.candidate || secondary.down ||
                             mode.candidate || mode.down;
-  const int deflection = mouseMode ? max(abs(x), abs(y)) : max(abs(keyboardX), abs(keyboardY));
-  if (configuredTimeout != idleTimeoutSeconds || controlsHeld || deflection > calibration::kDeadZone) {
+  const auto latest = controlSettings::get();
+  const bool reportHeld = sentArrow || pendingArrow || sentAction || pendingAction ||
+                          sentConsumer || pendingConsumer || previousMouseButtons;
+  if (latest.revision != controls.revision && !controlsHeld && (!armed || !reportHeld)) {
+    const auto nextX = latest.x, nextY = latest.y;
+    const int nextCenterZone = kFullDeflection * latest.deadZonePercent / 200;
+    const int nextXValue = scaledAxis(rawX - nextX.center, nextX.center - nextX.minimum,
+                                     nextX.maximum - nextX.center);
+    const int nextYValue = scaledAxis(rawY - nextY.center, nextY.center - nextY.minimum,
+                                     nextY.maximum - nextY.center);
+    if (max(abs(nextXValue), abs(nextYValue)) <= nextCenterZone) {
+      // No held input to release. Swap settings without clearing HID state.
+      controls = latest;
+      deadZone = kFullDeflection * controls.deadZonePercent / 100;
+      releaseZone = deadZone / 2;
+      repeatArrow = 0;
+      repeatDirection = NoDirection;
+      stickLatched = settlingAtCenter = false;
+      lastActivityAt = now;
+      Serial.println("Companion controls applied at center");
+    }
+  }
+  const auto xAxis = controls.x, yAxis = controls.y;
+  const int x = scaledAxis(rawX - xAxis.center, xAxis.center - xAxis.minimum,
+                          xAxis.maximum - xAxis.center);
+  const int y = scaledAxis(rawY - yAxis.center, yAxis.center - yAxis.minimum,
+                          yAxis.maximum - yAxis.center);
+  const int deflection = max(abs(x), abs(y));
+  const bool centered = deflection <= releaseZone;
+  if (centered) activityDeflected = false;
+  if (clicked || secondaryClicked || (!activityDeflected && deflection > deadZone)) {
+    statusLed::activity(now);
+    if (deflection > deadZone) activityDeflected = true;
+  }
+  statusLed::update(now, hid::isDiscovering(), feedback);
+  const uint32_t configuredTimeout = powerSettings::idleTimeoutSeconds();
+  if (configuredTimeout != idleTimeoutSeconds || controlsHeld || deflection > deadZone) {
     idleTimeoutSeconds = configuredTimeout;
     lastActivityAt = now;
   }
@@ -377,5 +446,5 @@ void loop() {
   }
 
   if (mouseMode) updateMouse(x, y, now);
-  else updateKeyboard(keyboardX, keyboardY, clicked, now);
+  else updateKeyboard(x, y, clicked, now);
 }

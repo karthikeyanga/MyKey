@@ -1,0 +1,94 @@
+#include "settings_service.h"
+#include "control_settings.h"
+#include "feedback_settings.h"
+#include "hid.h"
+#include "power_settings.h"
+#include <Arduino.h>
+#include <NimBLEDevice.h>
+#include <services/gatt/ble_svc_gatt.h>
+#include <atomic>
+
+namespace {
+constexpr char kConfig[] = "7fdc0002-9c13-49cf-8e97-a58d6434abfe";
+constexpr char kSample[] = "7fdc0003-9c13-49cf-8e97-a58d6434abfe";
+constexpr char kIdle[]   = "7fdc0004-9c13-49cf-8e97-a58d6434abfe";
+constexpr char kFeedback[] = "7fdc0005-9c13-49cf-8e97-a58d6434abfe";
+constexpr char kSession[] = "7fdc0006-9c13-49cf-8e97-a58d6434abfe";
+std::atomic<uint32_t> axes{2156 | (2120u << 16)};
+NimBLEService *settingsGatt = nullptr;
+NimBLECharacteristic *sessionGatt = nullptr;
+
+enum class Kind { Config, Sample, Idle, Feedback, Session };
+class SettingsCallbacks : public NimBLECharacteristicCallbacks {
+ public:
+  explicit SettingsCallbacks(Kind kind) : kind_(kind) {}
+  void onRead(NimBLECharacteristic *ch, NimBLEConnInfo &) override { refresh(ch); }
+  void onWrite(NimBLECharacteristic *ch, NimBLEConnInfo &peer) override {
+    if (peer.isEncrypted() && peer.isBonded()) {
+      const auto value = ch->getValue();
+      if (kind_ == Kind::Config) {
+        controlSettings::save(value.data(), value.size());
+      } else if (kind_ == Kind::Feedback) {
+        feedbackSettings::save(value.data(), value.size());
+      } else if (kind_ == Kind::Session && value.size() == 1 && value.data()[0] == 1) {
+        hid::closeDiscovery();
+      } else if (kind_ == Kind::Idle && value.size() == 4) {
+        const auto *b = value.data();
+        powerSettings::setIdleTimeoutSeconds(uint32_t(b[0]) | (uint32_t(b[1]) << 8) |
+                                             (uint32_t(b[2]) << 16) | (uint32_t(b[3]) << 24));
+      }
+    }
+    // A read after write confirms the value that actually persisted.
+    refresh(ch);
+  }
+ private:
+  void refresh(NimBLECharacteristic *ch) {
+    if (kind_ == Kind::Session) return;
+    if (kind_ == Kind::Feedback) {
+      const auto bytes = feedbackSettings::encode();
+      ch->setValue(bytes.data(), bytes.size());
+      return;
+    }
+    if (kind_ == Kind::Config) {
+      const auto bytes = controlSettings::encode();
+      ch->setValue(bytes.data(), bytes.size());
+      return;
+    }
+    const uint32_t value = kind_ == Kind::Idle ? powerSettings::idleTimeoutSeconds() : axes.load();
+    const uint8_t bytes[] = {uint8_t(value), uint8_t(value >> 8), uint8_t(value >> 16), uint8_t(value >> 24)};
+    ch->setValue(bytes, sizeof(bytes));
+  }
+  Kind kind_;
+};
+
+SettingsCallbacks configCallbacks(Kind::Config), sampleCallbacks(Kind::Sample), idleCallbacks(Kind::Idle);
+SettingsCallbacks feedbackCallbacks(Kind::Feedback), sessionCallbacks(Kind::Session);
+}
+
+bool settingsService::add(NimBLEServer *server) {
+  auto *service = server->createService(kUuid);
+  if (!service) return false;
+  constexpr auto read = NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::READ_ENC;
+  constexpr auto write = NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_ENC;
+  auto *config = service->createCharacteristic(kConfig, read | write, controlSettings::kPacketSize);
+  auto *samples = service->createCharacteristic(kSample, read, 4);
+  auto *idle = service->createCharacteristic(kIdle, read | write, 4);
+  auto *feedback = service->createCharacteristic(kFeedback, read | write, feedbackSettings::kPacketSize);
+  auto *session = service->createCharacteristic(kSession, write, 1);
+  if (!config || !samples || !idle || !feedback || !session) return false;
+  config->setCallbacks(&configCallbacks);
+  samples->setCallbacks(&sampleCallbacks);
+  idle->setCallbacks(&idleCallbacks);
+  feedback->setCallbacks(&feedbackCallbacks);
+  session->setCallbacks(&sessionCallbacks);
+  settingsGatt = service;
+  sessionGatt = session;
+  return true;
+}
+
+void settingsService::announceChanges() {
+  // Refresh bonded hosts' cached settings handles without invalidating HID.
+  ble_svc_gatt_changed(settingsGatt->getHandle(), sessionGatt->getHandle());
+}
+
+void settingsService::sample(uint16_t x, uint16_t y) { axes = uint32_t(x) | (uint32_t(y) << 16); }
