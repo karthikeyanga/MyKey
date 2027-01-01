@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="1110" viewBox="0 0 1120 1110" role="img" aria-labelledby="title desc">
+  <title id="title">MyKey ESP32-C3 wiring map</title>
+  <desc id="desc">Joystick: VCC to 3V3, ground to GND, VRx to GPIO3, VRy to GPIO4, and SW to GPIO6. Mode and secondary buttons connect GPIO5 and GPIO10 to ground. Planned battery wiring uses a protected, switched LiPo supply feeding a 3.3 volt buck-boost converter and a 100 kiloohm resistor divider to GPIO0. GPIO1 and GPIO7 are reserved.</desc>
+  <defs>
+    <style>
+      text { font-family: system-ui, -apple-system, sans-serif; fill: #152840; }
+      .title { font-size: 48px; font-weight: 750; }
+      .subtitle { font-size: 21px; fill: #435870; }
+      .section { font-size: 27px; font-weight: 720; }
+      .column { font-size: 15px; font-weight: 700; fill: #405770; letter-spacing: 1px; }
+      .label { font-size: 21px; font-weight: 650; }
+      .detail { font-size: 19px; }
+      .small { font-size: 17px; fill: #435870; }
+      .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 20px; font-weight: 700; }
+      .panel { fill: #ffffff; stroke: #cbd8e6; stroke-width: 1.5; }
+      .wire { fill: none; stroke: #265585; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+      .node { fill: #265585; }
+      .arrow { fill: none; stroke: #53789f; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    </style>
+    <path id="arrow" class="arrow" d="M0 0h28m-6-5 6 5-6 5"/>
+  </defs>
+
+  <rect width="1120" height="1110" rx="26" fill="#eff5fb"/>
+  <text x="46" y="72" class="title">MyKey wiring map</text>
+  <text x="48" y="108" class="subtitle">ESP32-C3 SuperMini · Use the printed pin labels on your board</text>
+
+  <rect x="42" y="135" width="1036" height="430" rx="19" class="panel"/>
+  <text x="68" y="179" class="section">Joystick and switches</text>
+  <rect x="884" y="153" width="166" height="32" rx="16" fill="#dfefe8"/>
+  <text x="967" y="175" text-anchor="middle" class="small" style="fill:#225843;font-weight:700">WORKING WIRING</text>
+
+  <text x="70" y="222" class="column">CONTROL</text>
+  <text x="380" y="222" class="column">CONTROL TERMINAL</text>
+  <text x="695" y="222" class="column">ESP32-C3 CONNECTION</text>
+  <rect x="64" y="238" width="992" height="40" rx="7" fill="#edf4fb"/>
+  <rect x="64" y="318" width="992" height="40" rx="7" fill="#edf4fb"/>
+  <rect x="64" y="398" width="992" height="40" rx="7" fill="#edf4fb"/>
+  <rect x="64" y="478" width="992" height="40" rx="7" fill="#edf4fb"/>
+
+  <g class="detail">
+    <text x="70" y="265">KY-023 joystick</text><text x="380" y="265">VCC</text>
+    <text x="70" y="305">KY-023 joystick</text><text x="380" y="305">GND</text>
+    <text x="70" y="345">Joystick X axis</text><text x="380" y="345">VRx</text>
+    <text x="70" y="385">Joystick Y axis</text><text x="380" y="385">VRy</text>
+    <text x="70" y="425">Joystick center click</text><text x="380" y="425">SW</text>
+    <text x="70" y="465">Mode / deep-sleep wake</text><text x="380" y="465">Momentary switch</text>
+    <text x="70" y="505">Right click / shortcut</text><text x="380" y="505">Momentary switch</text>
+  </g>
+  <g>
+    <use href="#arrow" x="631" y="258"/><use href="#arrow" x="631" y="298"/>
+    <use href="#arrow" x="631" y="338"/><use href="#arrow" x="631" y="378"/>
+    <use href="#arrow" x="631" y="418"/><use href="#arrow" x="631" y="458"/>
+    <use href="#arrow" x="631" y="498"/>
+  </g>
+  <g class="mono">
+    <text x="695" y="265">3V3</text><text x="695" y="305">GND</text>
+    <text x="695" y="345">GPIO3</text><text x="695" y="385">GPIO4</text>
+    <text x="695" y="425">GPIO6</text><text x="695" y="465">GPIO5 ↔ GND</text>
+    <text x="695" y="505">GPIO10 ↔ GND</text>
+  </g>
+  <text x="70" y="545" class="small">Each separate switch connects its GPIO to GND when pressed.</text>
+
+  <rect x="42" y="585" width="1036" height="466" rx="19" class="panel"/>
+  <text x="68" y="629" class="section">Battery power and voltage sensing</text>
+  <rect x="901" y="603" width="149" height="32" rx="16" fill="#faeccc"/>
+  <text x="975" y="625" text-anchor="middle" class="small" style="fill:#734d10;font-weight:700">PLANNED</text>
+  <text x="70" y="671" class="column">POWER PATH</text>
+
+  <rect x="69" y="686" width="152" height="59" rx="10" fill="#edf4fb"/>
+  <rect x="255" y="686" width="230" height="59" rx="10" fill="#edf4fb"/>
+  <rect x="520" y="686" width="213" height="59" rx="10" fill="#edf4fb"/>
+  <rect x="767" y="686" width="282" height="59" rx="10" fill="#e2edf9"/>
+  <g class="detail" text-anchor="middle">
+    <text x="145" y="722">1-cell LiPo</text>
+    <text x="370" y="712">TP4056/protection</text><text x="370" y="734" class="small">then AGM30P05A switch</text>
+    <text x="626" y="712">TPS631000</text><text x="626" y="734" class="small">3.3 V buck-boost</text>
+    <text x="908" y="712" class="label">ESP32-C3 3V3</text><text x="908" y="734" class="small">Converter OUT → 3V3</text>
+  </g>
+  <use href="#arrow" x="224" y="716"/><use href="#arrow" x="489" y="716"/><use href="#arrow" x="737" y="716"/>
+  <text x="70" y="773" class="small">Converter GND, battery circuit ground and ESP32-C3 GND are common.</text>
+
+  <text x="70" y="812" class="column">VOLTAGE DIVIDER</text>
+  <text x="70" y="854" class="detail">Switched battery +</text>
+  <text x="70" y="876" class="small">Before the converter</text>
+  <path class="wire" d="M252 847h44l7-8 12 16 12-16 12 16 12-16 12 16 7-8h92m0 0h101l7-8 12 16 12-16 12 16 12-16 12 16 7-8h55"/>
+  <text x="333" y="829" class="small" text-anchor="middle">100 kΩ</text>
+  <text x="600" y="829" class="small" text-anchor="middle">100 kΩ</text>
+  <circle cx="462" cy="847" r="5" class="node"/>
+  <path class="wire" d="M462 847v46m-12 0h24m-24 7h24m-12 0v30h230v-83m0 83v5m-12 0h24m-20 6h16m-11 6h6"/>
+  <text x="479" y="905" class="small">100 nF</text>
+  <path class="wire" d="M462 820v-19h297v58h26m-323-39v27"/>
+  <rect x="785" y="833" width="264" height="56" rx="10" fill="#e2edf9"/>
+  <text x="805" y="858" class="mono">GPIO0 · ADC</text>
+  <text x="805" y="880" class="small">2.10 V at 4.20 V battery</text>
+  <text x="715" y="943" class="small">GND</text>
+
+  <path d="M69 964h979" stroke="#d7e2ed"/>
+  <text x="70" y="992" class="detail"><tspan class="mono">GPIO1</tspan> · Future divider enable circuit</text>
+  <text x="570" y="992" class="detail"><tspan class="mono">GPIO7</tspan> · Future switch control circuit</text>
+  <text x="70" y="1020" class="small">Leave GPIO1 and GPIO7 unconnected until those circuits are verified.</text>
+
+  <text x="48" y="1085" class="small">This maps signals by label. It does not show the physical order of the header pins.</text>
+</svg>

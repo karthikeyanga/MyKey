@@ -16,6 +16,8 @@ the actual board before flashing. The included `platformio.ini` is optional.
 
 ## Wiring
 
+![MyKey wiring map showing the KY-023 joystick, GPIO5 and GPIO10 switches, 3.3 V battery power path, and GPIO0 voltage divider](docs/assets/mykey-wiring.svg)
+
 Power the ESP32-C3 by USB-C. Connect joystick VCC to 3V3 and GND to GND;
 connect VRx to GPIO3, VRy to GPIO4, and SW to GPIO6. Connect the two optional
 buttons between GPIO5/GPIO10 respectively and GND. Firmware enables internal
