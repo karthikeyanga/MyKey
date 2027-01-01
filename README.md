@@ -323,6 +323,11 @@ and pair again so the host reads the updated Bluetooth service table.
   reading, enter the meter voltage, and select **Save calibration**. MyKey
   divides the reference voltage by the captured GPIO0 voltage and stores the
   new multiplier in flash so it survives a full power cycle.
+  MyKey also reports an estimated percentage over the standard Bluetooth
+  Battery Service. Compatible hosts can show the last captured estimate in
+  their Bluetooth interface. The value updates on a new button reading and
+  uses the same calibration as the companion voltage. The voltage-to-charge
+  estimate can vary with load and charging.
 - **Companion session:** Configure hold and discovery times, the browser's
   five-minute idle timeout, and whether the companion closes after Apply.
 - **Blue LED:** Configure startup, activity, discovery, and mode indications.

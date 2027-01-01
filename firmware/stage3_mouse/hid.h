@@ -5,6 +5,7 @@ namespace hid {
 enum class Report : uint8_t { Keyboard = 1, Mouse = 2, Consumer = 3 };
 bool begin(const char *name);
 bool stop();
+void refreshBatteryLevel();
 void maintainDiscovery(uint32_t now);
 void openDiscovery(uint32_t now, uint16_t seconds);
 void closeDiscovery();

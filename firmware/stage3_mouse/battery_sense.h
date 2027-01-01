@@ -13,5 +13,6 @@ void begin();
 bool poll(uint32_t now);
 Reading lastReading();
 uint16_t lastMillivolts(); // Zero means no reading has been captured.
+uint8_t estimatePercent(uint16_t millivolts);
 bool calibrate(uint16_t sampleId, uint16_t referenceMillivolts);
 }

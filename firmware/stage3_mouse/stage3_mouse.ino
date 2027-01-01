@@ -400,6 +400,7 @@ void loop() {
     statusLed::activity(now);
     Serial.printf("Battery captured: %u mV\n", unsigned(batterySense::lastMillivolts()));
   }
+  hid::refreshBatteryLevel();
   const bool clicked = click.update(now);
   const bool secondaryClicked = secondary.update(now);
   if (mode.update(now)) {

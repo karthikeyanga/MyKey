@@ -1,4 +1,5 @@
 #include "hid.h"
+#include "battery_sense.h"
 #include "settings_service.h"
 #include <Arduino.h>
 #include <NimBLEDevice.h>
@@ -38,6 +39,9 @@ std::unique_ptr<NimBLEHIDDevice> device;
 std::atomic<uint16_t> connection{kNoConnection};
 std::atomic<bool> encrypted{false};
 std::atomic<uint8_t> subscriptions{0};
+std::atomic<bool> batteryNotifyPending{false};
+uint16_t publishedBatteryMillivolts = 0;
+int publishedBatteryLevel = -1;
 bool discoveryEnabled = false;
 bool advertisedWhileConnected = false;
 bool advertisedWithSettings = false;
@@ -68,6 +72,7 @@ class ServerCallbacks : public NimBLEServerCallbacks {
     if (connection == peer.getConnHandle()) {
       encrypted = false;
       subscriptions = 0;
+      batteryNotifyPending = false;
       connection = kNoConnection;
     }
     Serial.printf("BLE disconnected reason=0x%04x\n", reason);
@@ -83,6 +88,10 @@ class ReportCallbacks : public NimBLECharacteristicCallbacks {
   void onSubscribe(NimBLECharacteristic *characteristic, NimBLEConnInfo &peer,
                    uint16_t value) override {
     if (!acceptPeer(peer.getConnHandle())) return;
+    if (characteristic == device->getBatteryLevel()) {
+      batteryNotifyPending = (value & 1u) != 0;
+      return;
+    }
     for (uint8_t id = 1; id < 4; ++id) {
       if (characteristic != inputs[id]) continue;
       const uint8_t bit = 1u << id;
@@ -131,6 +140,10 @@ bool hid::begin(const char *name) {
   server->setCallbacks(&serverCallbacks, false);
   server->advertiseOnDisconnect(false);
   device.reset(new NimBLEHIDDevice(server));
+  publishedBatteryMillivolts = 0;
+  publishedBatteryLevel = -1;
+  batteryNotifyPending = false;
+  device->getBatteryLevel()->setCallbacks(&reportCallbacks);
   device->setManufacturer(name);
   device->setHidInfo(0, 0x02);
   device->setReportMap(reportMap, sizeof(reportMap));
@@ -146,6 +159,7 @@ bool hid::begin(const char *name) {
   inputs[3]->setValue(neutral, 1);
   if (!settingsService::add(server)) return false;
   if (!server->start()) return false;
+  refreshBatteryLevel();
   settingsService::announceChanges();
 
   auto *advertising = NimBLEDevice::getAdvertising();
@@ -173,6 +187,20 @@ bool hid::stop() {
   for (auto &input : inputs) input = nullptr;
   device.reset();
   return true;
+}
+
+void hid::refreshBatteryLevel() {
+  if (!device) return;
+  const uint16_t millivolts = batterySense::lastMillivolts();
+  if (!millivolts) return;
+  const bool connected = encrypted.load();
+  const bool newSubscriber = connected && batteryNotifyPending.exchange(false);
+  if (millivolts == publishedBatteryMillivolts && !newSubscriber) return;
+
+  const uint8_t level = batterySense::estimatePercent(millivolts);
+  publishedBatteryMillivolts = millivolts;
+  if (level != publishedBatteryLevel || newSubscriber) device->setBatteryLevel(level, connected);
+  publishedBatteryLevel = level;
 }
 
 void hid::maintainDiscovery(uint32_t now) {
