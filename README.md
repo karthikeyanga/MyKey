@@ -22,12 +22,17 @@ the actual board before flashing. The included `platformio.ini` is optional.
 
 ![MyKey wiring map showing the KY-023 joystick, GPIO5 and GPIO10 switches, 3.3 V battery power path, and GPIO0 voltage divider](docs/assets/mykey-wiring.svg)
 
-Power the ESP32-C3 by USB-C. Connect joystick VCC to 3V3 and GND to GND;
-connect VRx to GPIO3, VRy to GPIO4, and SW to GPIO6. Connect the two optional
+For the **Stage 1 USB-only input test**, power the ESP32-C3 by USB-C.
+Connect joystick VCC to 3V3 and GND to GND.
+Connect VRx to GPIO3, VRy to GPIO4, and SW to GPIO6. Connect the two optional
 buttons between GPIO5/GPIO10 respectively and GND. Firmware enables internal
 pull-ups, so switch inputs are active-low. Use USB power for this stage and
 leave the battery wiring disconnected. Check the physical pin labels and board
 revision before connecting anything; avoid the stated boot-strapping pins.
+
+The current MyKey firmware supports battery sensing on **GPIO0**. See
+[mechanical power switch and battery sensing](#mechanical-power-switch-and-battery-sensing)
+for the enclosure wiring.
 
 ## Build and flash
 
@@ -354,6 +359,10 @@ profiles survive power cycles and work without the companion connected. The
 browser library can hold additional profiles for later use.
 
 ### Mechanical power switch and battery sensing
+
+**Firmware status:** GPIO0 manual voltage capture, companion calibration,
+and Bluetooth reporting of the last captured battery level are implemented.
+The assembled enclosure still needs an end-to-end battery test.
 
 Connect the single-cell LiPo to **B+ and B−** on the TP4056 protection module.
 Run **OUT+** through the enclosure's mechanical switch. Its output feeds both

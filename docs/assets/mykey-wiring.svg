@@ -62,8 +62,8 @@
 
   <rect x="42" y="585" width="1036" height="466" rx="19" class="panel"/>
   <text x="68" y="629" class="section">Battery power and voltage sensing</text>
-  <rect x="901" y="603" width="149" height="32" rx="16" fill="#faeccc"/>
-  <text x="975" y="625" text-anchor="middle" class="small" style="fill:#734d10;font-weight:700">PLANNED</text>
+  <rect x="862" y="603" width="188" height="32" rx="16" fill="#dfefe8"/>
+  <text x="956" y="625" text-anchor="middle" class="small" style="fill:#225843;font-weight:700">GPIO0 ENABLED</text>
   <text x="70" y="671" class="column">POWER PATH</text>
 
   <rect x="69" y="686" width="152" height="59" rx="10" fill="#edf4fb"/>
