@@ -265,6 +265,10 @@ To build the Android project with JDK 17 and Android SDK Platform 36, run
 shared HTML during the build. For a release, sign the release APK with your
 local signing key, place it in `companion/android/releases` as
 `MyKey-<version>.apk`, and push the matching `android-v<version>` tag.
+GitHub publishes the APK and matching HTML together. After the release succeeds,
+the Pages workflow deploys the HTML from the highest published Android version
+after checking that it matches the page inside that APK. Unreleased changes to
+the companion source stay off the live site until the next Android release.
 
 ### Browser
 

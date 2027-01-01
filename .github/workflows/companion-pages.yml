@@ -1,11 +1,9 @@
 name: Publish web companion
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - companion/MyKey.html
-      - .github/workflows/companion-pages.yml
+  workflow_run:
+    workflows: [Publish Android APK and companion HTML]
+    types: [completed]
   workflow_dispatch:
 
 concurrency:
@@ -14,6 +12,11 @@ concurrency:
 
 jobs:
   deploy:
+    if: >-
+      github.ref_name == github.event.repository.default_branch &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -23,15 +26,55 @@ jobs:
       name: github-pages
       url: ${{ steps.publish.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
+      - name: Verify and stage the latest Android release page
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -r '
+              [ .[][] | select(.draft == false and (.tag_name | test("^android-v[0-9]+\\.[0-9]+\\.[0-9]+$"))) ]
+              | max_by(.tag_name | ltrimstr("android-v") | split(".") | map(tonumber))
+              | .tag_name // empty
+            ')"
+          if [[ -z "$tag" ]]; then
+            echo "::error::No published Android release was found."
+            exit 1
+          fi
+          apk="MyKey-${tag#android-v}.apk"
+          downloads="$(mktemp -d)"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$downloads" \
+            --pattern "$apk" --pattern MyKey.html
+          if ! unzip -p "$downloads/$apk" assets/MyKey.html | cmp - "$downloads/MyKey.html"; then
+            echo "::error::The HTML attachment must match the Android APK in $tag."
+            exit 1
+          fi
+          mkdir -p site
+          cp "$downloads/MyKey.html" site/index.html
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/configure-pages@v5
-      - name: Stage the shared companion page
-        run: install -D companion/MyKey.html site/index.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
       - name: Publish the companion
         id: publish
         uses: actions/deploy-pages@v4
+      - name: Verify the live page matches the Android release
+        env:
+          PAGE_URL: ${{ steps.publish.outputs.page_url }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in {1..8}; do
+            if curl -fsSL --max-time 10 "${PAGE_URL%/}/?release=$RELEASE_TAG&attempt=$attempt" \
+              --output live.html && cmp -s site/index.html live.html; then
+              printf 'Live companion matches %s.\n' "$RELEASE_TAG"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::The live companion does not yet match $RELEASE_TAG."
+          exit 1
