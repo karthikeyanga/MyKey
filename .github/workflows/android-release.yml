@@ -1,0 +1,34 @@
+name: Publish Android APK
+
+on:
+  push:
+    tags:
+      - 'android-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Publish the signed APK from the tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#android-v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          apk="MyKey-$version.apk"
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/companion/android/releases/$apk?ref=$GITHUB_REF_NAME" > "$apk"
+          unzip -tq "$apk"
+          notes="$(mktemp)"
+          {
+            printf 'Signed Android APK for Android 8.0 and later. It shares the desktop companion page and uses native Bluetooth LE.\n\n'
+            printf 'Pair MyKey in Android Bluetooth settings first, then hold GPIO5 for five seconds and open Connect MyKey in the app.\n\n'
+            printf 'SHA-256: `%s`\n' "$(sha256sum "$apk" | cut -d ' ' -f 1)"
+          } > "$notes"
+          gh release create "$GITHUB_REF_NAME" "$apk" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --prerelease --title "MyKey Android $version" --notes-file "$notes"

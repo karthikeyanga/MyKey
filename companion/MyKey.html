@@ -76,6 +76,7 @@
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
+const bluetooth = globalThis.myKeyBluetooth || navigator.bluetooth;
 const prefix = "7fdc000";
 const suffix = "-9c13-49cf-8e97-a58d6434abfe";
 const uuid = n => prefix + n + suffix;
@@ -366,13 +367,13 @@ async function loadDevice(io) {
 }
 $("connect").onclick=async()=>{
   if(chars) { operation(()=>closeSession("Companion disconnected.")); return; }
-  if(!navigator.bluetooth) {
+  if(!bluetooth) {
     message("Open this file in Chrome or Edge over HTTPS or localhost to use Bluetooth.",true); return;
   }
   let selected;
   busy=true; render();
   try {
-    selected=await navigator.bluetooth.requestDevice({
+    selected=await bluetooth.requestDevice({
       filters:[{services:[uuid(1)]}]
     });
   } catch(e) {
@@ -627,7 +628,7 @@ $("delete-profile").onclick=()=>{
   if(i>=0) storeProfiles(custom.filter((_,j)=>j!==i),0,"Profile deleted.");
 };
 put(defaults); profiles();
-if(!navigator.bluetooth) message("Bluetooth requires Chrome or Edge in a secure context. You can still edit profiles offline.");
+if(!bluetooth) message("Bluetooth requires Chrome or Edge in a secure context. You can still edit profiles offline.");
 </script>
 </body>
 </html>

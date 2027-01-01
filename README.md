@@ -247,6 +247,27 @@ build described above.
 
 ## Open the companion
 
+### Android APK
+
+Install the signed APK from [GitHub Releases](https://github.com/karthikeyanga/MyKey/releases)
+on Android 8.0 or later. Pair MyKey in Android Bluetooth settings, wake it,
+and hold GPIO5 for five seconds. In the app, choose **Connect MyKey** and
+allow the requested Bluetooth permissions. On Android 8–11, grant location
+access and turn on Location for Bluetooth discovery.
+
+The APK packages the same `companion/MyKey.html` and uses native Android
+Bluetooth for the connection. Device settings, profiles, and battery
+calibration sync through MyKey. Profiles saved only to the browser library stay
+in that browser or app until applied to MyKey.
+
+To build the Android project with JDK 17 and Android SDK Platform 36, run
+`cd companion/android && ./gradlew :app:assembleDebug`. Gradle copies the
+shared HTML during the build. For a release, sign the release APK with your
+local signing key, place it in `companion/android/releases` as
+`MyKey-<version>.apk`, and push the matching `android-v<version>` tag.
+
+### Browser
+
 The [single HTML file](companion/MyKey.html) contains the whole companion UI.
 Save the file locally and open it directly in desktop Chrome to try Bluetooth
 without a server. It communicates directly over BLE and needs a MyKey firmware
