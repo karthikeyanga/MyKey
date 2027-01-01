@@ -1,4 +1,5 @@
 #include "settings_service.h"
+#include "battery_sense.h"
 #include "control_settings.h"
 #include "feedback_settings.h"
 #include "hid.h"
@@ -16,11 +17,12 @@ constexpr char kIdle[]   = "7fdc0004-9c13-49cf-8e97-a58d6434abfe";
 constexpr char kFeedback[] = "7fdc0005-9c13-49cf-8e97-a58d6434abfe";
 constexpr char kSession[] = "7fdc0006-9c13-49cf-8e97-a58d6434abfe";
 constexpr char kProfiles[] = "7fdc0007-9c13-49cf-8e97-a58d6434abfe";
+constexpr char kBattery[] = "7fdc0008-9c13-49cf-8e97-a58d6434abfe";
 std::atomic<uint32_t> axes{2156 | (2120u << 16)};
 NimBLEService *settingsGatt = nullptr;
-NimBLECharacteristic *profilesGatt = nullptr;
+NimBLECharacteristic *batteryGatt = nullptr;
 
-enum class Kind { Config, Sample, Idle, Feedback, Session, Profiles };
+enum class Kind { Config, Sample, Idle, Feedback, Session, Profiles, Battery };
 class SettingsCallbacks : public NimBLECharacteristicCallbacks {
  public:
   explicit SettingsCallbacks(Kind kind) : kind_(kind) {}
@@ -48,6 +50,12 @@ class SettingsCallbacks : public NimBLECharacteristicCallbacks {
  private:
   void refresh(NimBLECharacteristic *ch) {
     if (kind_ == Kind::Session) return;
+    if (kind_ == Kind::Battery) {
+      const uint16_t millivolts = batterySense::lastMillivolts();
+      const uint8_t bytes[] = {uint8_t(millivolts), uint8_t(millivolts >> 8)};
+      ch->setValue(bytes, sizeof(bytes));
+      return;
+    }
     if (kind_ == Kind::Profiles) {
       const auto bytes = keyboardProfiles::encode();
       ch->setValue(bytes.data(), bytes.size());
@@ -73,6 +81,7 @@ class SettingsCallbacks : public NimBLECharacteristicCallbacks {
 SettingsCallbacks configCallbacks(Kind::Config), sampleCallbacks(Kind::Sample), idleCallbacks(Kind::Idle);
 SettingsCallbacks feedbackCallbacks(Kind::Feedback), sessionCallbacks(Kind::Session);
 SettingsCallbacks profilesCallbacks(Kind::Profiles);
+SettingsCallbacks batteryCallbacks(Kind::Battery);
 }
 
 bool settingsService::add(NimBLEServer *server) {
@@ -86,21 +95,23 @@ bool settingsService::add(NimBLEServer *server) {
   auto *feedback = service->createCharacteristic(kFeedback, read | write, feedbackSettings::kPacketSize);
   auto *session = service->createCharacteristic(kSession, write, 1);
   auto *profiles = service->createCharacteristic(kProfiles, read | write, keyboardProfiles::kPacketSize);
-  if (!config || !samples || !idle || !feedback || !session || !profiles) return false;
+  auto *battery = service->createCharacteristic(kBattery, read, 2);
+  if (!config || !samples || !idle || !feedback || !session || !profiles || !battery) return false;
   config->setCallbacks(&configCallbacks);
   samples->setCallbacks(&sampleCallbacks);
   idle->setCallbacks(&idleCallbacks);
   feedback->setCallbacks(&feedbackCallbacks);
   session->setCallbacks(&sessionCallbacks);
   profiles->setCallbacks(&profilesCallbacks);
+  battery->setCallbacks(&batteryCallbacks);
   settingsGatt = service;
-  profilesGatt = profiles;
+  batteryGatt = battery;
   return true;
 }
 
 void settingsService::announceChanges() {
   // Refresh bonded hosts' cached settings handles without invalidating HID.
-  ble_svc_gatt_changed(settingsGatt->getHandle(), profilesGatt->getHandle());
+  ble_svc_gatt_changed(settingsGatt->getHandle(), batteryGatt->getHandle());
 }
 
 void settingsService::sample(uint16_t x, uint16_t y) { axes = uint32_t(x) | (uint32_t(y) << 16); }

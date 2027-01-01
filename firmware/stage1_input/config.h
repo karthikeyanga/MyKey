@@ -9,6 +9,7 @@ constexpr uint8_t kJoystickY = 4;
 constexpr uint8_t kJoystickSwitch = 6;
 constexpr uint8_t kButton1 = 5;
 constexpr uint8_t kButton2 = 10;
+constexpr uint8_t kBatterySense = 0;
 }  // namespace pins
 
 // Measured resting centers for the Stage 1 joystick. Recalibrate if replaced.

@@ -294,6 +294,10 @@ and pair again so the host reads the updated Bluetooth service table.
   each axis scales with its own measured travel. Pointer and keyboard input
   continue during live readings.
 - **Power:** Configure the existing deep-sleep timeout.
+- **Battery voltage:** With MyKey awake, hold the battery-check button for about
+  half a second, then select **Refresh battery**. The page also loads the last
+  measurement when it connects. MyKey keeps the value through deep sleep and
+  clears it after a full power cycle.
 - **Companion session:** Configure hold and discovery times, the browser's
   five-minute idle timeout, and whether the companion closes after Apply.
 - **Blue LED:** Configure startup, activity, discovery, and mode indications.
@@ -308,3 +312,14 @@ page inactivity; it does not ask the ESP32 to disconnect the HID host. Unsaved
 form values remain on the page after an idle disconnect. Settings and synced
 profiles survive power cycles and work without the companion connected. The
 browser library can hold additional profiles for later use.
+
+For the manual battery check, connect a normally open momentary button between
+the switched battery positive (before the converter) and the **56 kΩ** resistor.
+Connect the other end to GPIO0, with **33 kΩ** from GPIO0 to the common ground.
+An optional **100 nF** ceramic capacitor goes from GPIO0 to ground. The button
+powers the divider only while held. A full 4.2 V LiPo should read about 1.56 V
+at GPIO0.
+
+Companion clients can read the encrypted battery characteristic
+`7fdc0008-9c13-49cf-8e97-a58d6434abfe`. Its two bytes are the last measured
+battery voltage in millivolts, little-endian. Zero means no reading yet.

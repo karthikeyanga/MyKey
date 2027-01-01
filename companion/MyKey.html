@@ -35,6 +35,13 @@
     <section class="card"><h2>Power settings</h2><p>After this period of inactivity, MyKey sleeps until you press GPIO5. Use 0 to keep it awake.</p>
       <label class="field">Idle timeout in seconds<input id="idle" type="number" inputmode="numeric" min="0" max="86400" value="900" step="1"></label>
     </section>
+    <section class="card"><h2>Battery voltage</h2>
+      <p>With MyKey awake, hold the battery-check button briefly, then choose Refresh battery.</p>
+      <div class="row capture">
+        <output id="battery-voltage" aria-live="polite">Connect MyKey to read its last measurement.</output>
+        <button class="secondary" id="refresh-battery" disabled>Refresh battery</button>
+      </div>
+    </section>
     <section class="card"><h2>Companion session</h2><p>A short GPIO5 press switches modes. A hold opens discovery while input stays active.</p>
       <div class="form" id="session-fields"></div>
       <label class="checks"><input id="close-after" type="checkbox" checked> Close after Apply</label>
@@ -147,6 +154,7 @@ function render() {
   $("connect").textContent=chars?"Disconnect":"Connect MyKey";
   $("connect").disabled=busy;
   $("apply").disabled=$("reload").disabled=busy||!chars||!!sweep;
+  $("refresh-battery").disabled=busy||!chars?.battery;
   $("stream").disabled=busy||!chars;
   $("stream").textContent=streaming?"Stop readings":"Start readings";
   $("center").disabled=busy||!streaming||recent.length<5||!!sweep;
@@ -290,6 +298,18 @@ function stopReading() {
   render();
 }
 let sampleRead = Promise.resolve();
+async function readBattery(io) {
+  if(!io.battery) {
+    $("battery-voltage").textContent="Update MyKey firmware to read battery voltage.";
+    return;
+  }
+  const value=await io.battery.readValue();
+  if(value.byteLength!==2) throw Error("Unsupported battery reading format.");
+  const millivolts=value.getUint16(0,true);
+  $("battery-voltage").textContent=millivolts
+    ? "Last captured voltage · "+(millivolts/1000).toFixed(2)+" V"
+    : "No battery reading captured yet.";
+}
 async function operation(work) {
   if (busy) return;
   busy=true; render();
@@ -315,6 +335,7 @@ async function loadDevice(io) {
   const feedback = await io.feedback.readValue();
   const data=decode(controls,idle,feedback);
   data.profiles=decodeProfiles(await io.profiles.readValue());
+  await readBattery(io);
   sessionIdleSeconds=data.feedback.idleSeconds;
   put(data);
 }
@@ -357,11 +378,18 @@ $("connect").onclick=async()=>{
       if(error.name!=="NotFoundError") throw error;
       throw Error("MyKey is missing the current settings controls. If the latest firmware is installed, forget MyKey in Bluetooth settings and pair again to refresh the service list.");
     }
+    try { io.battery=await service.getCharacteristic(uuid(8)); }
+    catch (error) { if(error.name!=="NotFoundError") throw error; }
     await loadDevice(io);
     chars=io;
     touched();
     message("Connected. Settings loaded from MyKey.");
   });
+};
+$("refresh-battery").onclick=()=>{
+  const io=chars;
+  if(!io?.battery) return;
+  operation(async()=>{ await sampleRead.catch(()=>{}); await readBattery(io); });
 };
 $("reload").onclick=()=>{
   if(!chars) return;
@@ -400,6 +428,7 @@ $("stream").onclick=async()=>{
   streaming=true; recent=[]; sweep=null; render();
   await sampleRead.catch(()=>{});
   while(streaming&&token===streamToken) {
+    if(busy) { await pause(130); continue; }
     try {
       sampleRead=io.sample.readValue();
       const sample=await sampleRead;

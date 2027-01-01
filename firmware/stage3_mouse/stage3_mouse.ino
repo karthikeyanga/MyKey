@@ -2,6 +2,7 @@
 #include <esp_attr.h>
 #include <esp_sleep.h>
 #include "../stage1_input/config.h"
+#include "battery_sense.h"
 #include "connected_power.h"
 #include "control_settings.h"
 #include "settings_service.h"
@@ -347,6 +348,7 @@ void setup() {
   analogReadResolution(12);
   analogSetPinAttenuation(pins::kJoystickX, ADC_11db);
   analogSetPinAttenuation(pins::kJoystickY, ADC_11db);
+  batterySense::begin();
   pinMode(click.pin, INPUT_PULLUP);
   pinMode(mode.pin, INPUT_PULLUP);
   pinMode(secondary.pin, INPUT_PULLUP);
@@ -394,6 +396,11 @@ void loop() {
   }
   const uint32_t now = millis();
   const auto feedback = feedbackSettings::get();
+  if (batterySense::poll(now)) {
+    lastActivityAt = now;
+    statusLed::activity(now);
+    Serial.printf("Battery captured: %u mV\n", unsigned(batterySense::lastMillivolts()));
+  }
   const bool clicked = click.update(now);
   const bool secondaryClicked = secondary.update(now);
   if (mode.update(now)) {
