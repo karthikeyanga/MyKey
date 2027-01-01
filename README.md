@@ -309,7 +309,12 @@ and pair again so the host reads the updated Bluetooth service table.
   custom profile under **Profile on MyKey** to edit it or move it up or down.
   Default and Navigation stay first, followed by up to four custom profiles.
   **Apply to MyKey** saves the mappings and order and selects Default.
-- **Pointer:** Adjust speed and the joystick dead zone.
+- **Pointer and joystick orientation:** Adjust speed, dead zone, and clockwise
+  rotation from 0° to 359°. Rotation applies to both pointer movement and
+  keyboard gestures. Keyboard mode picks the dominant rotated direction before
+  applying the active profile's mappings. At 90°,
+  a physical Up gesture moves Right. At 270° it moves Left. The angle is
+  stored on MyKey and takes effect when the controls are at rest.
 - **Calibration:** Start readings, release the stick and capture center,
   then sweep the full travel and use the measured extremes. Each side of
   each axis scales with its own measured travel. Pointer and keyboard input
@@ -360,3 +365,7 @@ sample ID, multiplier times 10,000, and corrected battery millivolts. To save a
 calibration, a bonded client writes the sample ID followed by the multimeter
 reference in millivolts, both as little-endian 16-bit fields, then reads back
 the saved multiplier.
+
+The encrypted orientation characteristic `7fdc000a-9c13-49cf-8e97-a58d6434abfe`
+reads and writes the clockwise angle as a little-endian 16-bit integer from
+0 through 359. Axis calibration continues to use physical GPIO readings.

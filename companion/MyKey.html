@@ -59,6 +59,8 @@
     <section class="card"><h2>Pointer and dead zone</h2><p>Set pointer speed and how far you need to move the stick before it responds.</p>
       <label class="control" for="speed">Pointer speed <output id="speed-value" for="speed" class="pill">12</output><input id="speed" type="range" min="1" max="24" value="12"></label>
       <label class="control" for="dead">Dead zone <output id="dead-value" for="dead" class="pill">17%</output><input id="dead" type="range" min="5" max="45" value="17"></label>
+      <label class="field capture">Joystick rotation (° clockwise)<input id="orientation" type="number" inputmode="numeric" min="0" max="359" step="1" value="0" aria-describedby="orientation-help"></label>
+      <p id="orientation-help">Applies to mouse and keyboard. At 90°, Up moves Right. At 270°, Up moves Left.</p>
     </section>
     <section class="card"><h2>Joystick calibration</h2><p>Start live readings. Release the stick and capture center, then sweep it around its full edge to record both extremes.</p>
       <div class="live"><div class="pad" aria-hidden="true"><span id="cursor"></span></div><span id="live">Live readings are off.</span></div>
@@ -79,8 +81,8 @@ const $ = id => document.getElementById(id);
 const bluetooth = globalThis.myKeyBluetooth || navigator.bluetooth;
 const prefix = "7fdc000";
 const suffix = "-9c13-49cf-8e97-a58d6434abfe";
-const uuid = n => prefix + n + suffix;
-const defaults = {axes:[22,2156,4095,0,2120,4095], dead:17, speed:12, repeat:true, keys:[80,79,82,81,40], idle:900,
+const uuid = n => prefix + n.toString(16) + suffix;
+const defaults = {axes:[22,2156,4095,0,2120,4095], dead:17, speed:12, orientation:0, repeat:true, keys:[80,79,82,81,40], idle:900,
   feedback:{flags:63,holdMs:5000,discoverySeconds:60,idleSeconds:300,startupMs:2000,activityMs:55,
     discoveryPeriodMs:2000,discoveryPulseMs:60,modePulseMs:90,mouseCount:2,keyboardCount:3}};
 const sessionOptions=[
@@ -164,6 +166,10 @@ function render() {
   $("connect").textContent=chars?"Disconnect":"Connect MyKey";
   $("connect").disabled=busy;
   $("apply").disabled=$("reload").disabled=busy||!chars||!!sweep;
+  $("orientation").disabled=busy||!chars?.orientation;
+  $("orientation-help").textContent=chars&&!chars.orientation
+    ? "Update MyKey firmware to set joystick rotation."
+    : "Applies to mouse and keyboard. At 90°, Up moves Right. At 270°, Up moves Left.";
   $("refresh-battery").disabled=busy||!chars?.battery;
   $("battery-calibration").hidden=!chars?.batteryCalibration;
   $("battery-reference").disabled=$("save-battery-calibration").disabled=busy||!chars?.batteryCalibration||!batteryReading?.adc;
@@ -186,6 +192,7 @@ function put(data) {
     ...(table?.entries??[{...navDefault}])];
   showCycle(0);
   $("dead").value=data.dead; $("speed").value=data.speed;
+  $("orientation").value=data.orientation??0;
   $("idle").value=data.idle;
   for(const [id] of feedbackOptions) $(id).value=data.feedback[id];
   flagInputs.forEach((field,i)=>field.checked=!!(data.feedback.flags&(1<<i)));
@@ -205,6 +212,8 @@ function draft() {
   const a=axisFields.map(f=>f.valueAsNumber); validateAxes(a);
   const idle=$("idle").valueAsNumber;
   if(!Number.isInteger(idle)||(idle!==0&&(idle<30||idle>86400))) throw Error("Idle timeout must be 0 or 30–86,400 seconds.");
+  const orientation=chars?.orientation?$("orientation").valueAsNumber:0;
+  if(!Number.isInteger(orientation)||orientation<0||orientation>359) throw Error("Joystick rotation must be a whole number from 0 to 359 degrees.");
   const feedback={flags:0};
   flagInputs.forEach((field,i)=>{ if(field.checked) feedback.flags|=1<<i; });
   for(const [id,label,min,max] of feedbackOptions) {
@@ -214,7 +223,7 @@ function draft() {
   }
   stashProfile();
   return {axes:a, keys:cycle[0].keys, repeat:cycle[0].repeat, profiles:encodeProfiles(),
-    idle, dead:Number($("dead").value),speed:Number($("speed").value), feedback};
+    idle, orientation, dead:Number($("dead").value),speed:Number($("speed").value), feedback};
 }
 function encodeProfiles() {
   const bytes=new Uint8Array(profilePacketBytes);
@@ -361,6 +370,11 @@ async function loadDevice(io) {
   const feedback = await io.feedback.readValue();
   const data=decode(controls,idle,feedback);
   data.profiles=decodeProfiles(await io.profiles.readValue());
+  if(io.orientation) {
+    const orientation=await io.orientation.readValue();
+    if(orientation.byteLength!==2||orientation.getUint16(0,true)>359) throw Error("Unsupported joystick rotation format.");
+    data.orientation=orientation.getUint16(0,true);
+  }
   await readBattery(io);
   sessionIdleSeconds=data.feedback.idleSeconds;
   put(data);
@@ -404,7 +418,7 @@ $("connect").onclick=async()=>{
       if(error.name!=="NotFoundError") throw error;
       throw Error("MyKey is missing the current settings controls. If the latest firmware is installed, forget MyKey in Bluetooth settings and pair again to refresh the service list.");
     }
-    for(const [field,id] of [["battery",8],["batteryCalibration",9]]) {
+    for(const [field,id] of [["battery",8],["batteryCalibration",9],["orientation",10]]) {
       try { io[field]=await service.getCharacteristic(uuid(id)); }
       catch (error) { if(error.name!=="NotFoundError") throw error; }
     }
@@ -464,6 +478,12 @@ $("apply").onclick=()=>{
     await sampleRead.catch(()=>{});
     await io.config.writeValueWithResponse(bytes);
     if(!equal(await io.config.readValue(),bytes)) throw Error("MyKey did not save the control settings.");
+    if(io.orientation) {
+      const angle=new Uint8Array(2);
+      new DataView(angle.buffer).setUint16(0,data.orientation,true);
+      await io.orientation.writeValueWithResponse(angle);
+      if(!equal(await io.orientation.readValue(),angle)) throw Error("MyKey did not save the joystick rotation.");
+    }
     await io.idle.writeValueWithResponse(idle);
     if(!equal(await io.idle.readValue(),idle)) throw Error("Controls saved, but the timeout was not saved.");
     const feedback=encodeFeedback(data.feedback);

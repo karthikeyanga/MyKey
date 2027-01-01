@@ -19,11 +19,12 @@ constexpr char kSession[] = "7fdc0006-9c13-49cf-8e97-a58d6434abfe";
 constexpr char kProfiles[] = "7fdc0007-9c13-49cf-8e97-a58d6434abfe";
 constexpr char kBattery[] = "7fdc0008-9c13-49cf-8e97-a58d6434abfe";
 constexpr char kBatteryCalibration[] = "7fdc0009-9c13-49cf-8e97-a58d6434abfe";
+constexpr char kOrientation[] = "7fdc000a-9c13-49cf-8e97-a58d6434abfe";
 std::atomic<uint32_t> axes{2156 | (2120u << 16)};
 NimBLEService *settingsGatt = nullptr;
 NimBLECharacteristic *lastSettingsGatt = nullptr;
 
-enum class Kind { Config, Sample, Idle, Feedback, Session, Profiles, Battery, BatteryCalibration };
+enum class Kind { Config, Sample, Idle, Feedback, Session, Profiles, Battery, BatteryCalibration, Orientation };
 class SettingsCallbacks : public NimBLECharacteristicCallbacks {
  public:
   explicit SettingsCallbacks(Kind kind) : kind_(kind) {}
@@ -37,6 +38,9 @@ class SettingsCallbacks : public NimBLECharacteristicCallbacks {
         feedbackSettings::save(value.data(), value.size());
       } else if (kind_ == Kind::Profiles) {
         keyboardProfiles::save(value.data(), value.size());
+      } else if (kind_ == Kind::Orientation && value.size() == 2) {
+        const auto *bytes = value.data();
+        controlSettings::saveOrientation(bytes[0] | (uint16_t(bytes[1]) << 8));
       } else if (kind_ == Kind::BatteryCalibration && value.size() == 4) {
         const auto *bytes = value.data();
         batterySense::calibrate(bytes[0] | (uint16_t(bytes[1]) << 8),
@@ -55,6 +59,12 @@ class SettingsCallbacks : public NimBLECharacteristicCallbacks {
  private:
   void refresh(NimBLECharacteristic *ch) {
     if (kind_ == Kind::Session) return;
+    if (kind_ == Kind::Orientation) {
+      const uint16_t degrees = controlSettings::get().orientationDegrees;
+      const uint8_t bytes[] = {uint8_t(degrees), uint8_t(degrees >> 8)};
+      ch->setValue(bytes, sizeof(bytes));
+      return;
+    }
     if (kind_ == Kind::Battery) {
       const uint16_t millivolts = batterySense::lastMillivolts();
       const uint8_t bytes[] = {uint8_t(millivolts), uint8_t(millivolts >> 8)};
@@ -99,6 +109,7 @@ SettingsCallbacks feedbackCallbacks(Kind::Feedback), sessionCallbacks(Kind::Sess
 SettingsCallbacks profilesCallbacks(Kind::Profiles);
 SettingsCallbacks batteryCallbacks(Kind::Battery);
 SettingsCallbacks batteryCalibrationCallbacks(Kind::BatteryCalibration);
+SettingsCallbacks orientationCallbacks(Kind::Orientation);
 }
 
 bool settingsService::add(NimBLEServer *server) {
@@ -114,7 +125,8 @@ bool settingsService::add(NimBLEServer *server) {
   auto *profiles = service->createCharacteristic(kProfiles, read | write, keyboardProfiles::kPacketSize);
   auto *battery = service->createCharacteristic(kBattery, read, 2);
   auto *calibration = service->createCharacteristic(kBatteryCalibration, read | write, 8);
-  if (!config || !samples || !idle || !feedback || !session || !profiles || !battery || !calibration) return false;
+  auto *orientation = service->createCharacteristic(kOrientation, read | write, 2);
+  if (!config || !samples || !idle || !feedback || !session || !profiles || !battery || !calibration || !orientation) return false;
   config->setCallbacks(&configCallbacks);
   samples->setCallbacks(&sampleCallbacks);
   idle->setCallbacks(&idleCallbacks);
@@ -123,8 +135,9 @@ bool settingsService::add(NimBLEServer *server) {
   profiles->setCallbacks(&profilesCallbacks);
   battery->setCallbacks(&batteryCallbacks);
   calibration->setCallbacks(&batteryCalibrationCallbacks);
+  orientation->setCallbacks(&orientationCallbacks);
   settingsGatt = service;
-  lastSettingsGatt = calibration;
+  lastSettingsGatt = orientation;
   return true;
 }
 

@@ -10,6 +10,7 @@
 #include "feedback_settings.h"
 #include "keyboard_profiles.h"
 #include "status_led.h"
+#include "stick_rotation.h"
 #include "power_settings.h"
 #include "sleep_check.h"
 
@@ -29,6 +30,7 @@ constexpr uint32_t kDeepRepeatMs = 100;
 constexpr int kFullDeflection = 2048;
 enum Direction : uint8_t { Left, Right, Up, Down, NoDirection };
 controlSettings::Config controls;
+StickRotation stickRotation;
 keyboardProfiles::Config profiles;
 uint8_t profileIndex = 0;
 int deadZone;
@@ -361,6 +363,7 @@ void setup() {
   statusLed::begin(millis(), esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_UNDEFINED);
   controlSettings::load();
   controls = controlSettings::get();
+  stickRotation.setDegrees(controls.orientationDegrees);
   keyboardProfiles::load();
   profiles = keyboardProfiles::get();
   deadZone = kFullDeflection * controls.deadZonePercent / 100;
@@ -448,6 +451,7 @@ void loop() {
     if (max(abs(nextXValue), abs(nextYValue)) <= nextCenterZone) {
       // No held input to release. Swap settings without clearing HID state.
       controls = latest;
+      stickRotation.setDegrees(controls.orientationDegrees);
       deadZone = kFullDeflection * controls.deadZonePercent / 100;
       releaseZone = deadZone / 2;
       repeatArrow = 0;
@@ -458,10 +462,11 @@ void loop() {
     }
   }
   const auto xAxis = controls.x, yAxis = controls.y;
-  const int x = scaledAxis(rawX - xAxis.center, xAxis.center - xAxis.minimum,
+  int x = scaledAxis(rawX - xAxis.center, xAxis.center - xAxis.minimum,
                           xAxis.maximum - xAxis.center);
-  const int y = scaledAxis(rawY - yAxis.center, yAxis.center - yAxis.minimum,
+  int y = scaledAxis(rawY - yAxis.center, yAxis.center - yAxis.minimum,
                           yAxis.maximum - yAxis.center);
+  stickRotation.apply(x, y, kFullDeflection);
   const int deflection = max(abs(x), abs(y));
   const bool centered = deflection <= releaseZone;
   if (centered && !controlsHeld && !reportHeld) {

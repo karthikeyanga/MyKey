@@ -8,12 +8,13 @@ namespace {
 using namespace controlSettings;
 constexpr char kNamespace[] = "mykey-input";
 constexpr char kKey[] = "config-v1";
+constexpr char kOrientationKey[] = "orient-deg";
 std::mutex lock;
 std::mutex writeLock;
 Config current{
     {calibration::kMinX, calibration::kCenterX, calibration::kMaxX},
     {calibration::kMinY, calibration::kCenterY, calibration::kMaxY},
-    17, 12, true, {0x50, 0x4f, 0x52, 0x51, 0x28}, 1,
+    17, 12, true, {0x50, 0x4f, 0x52, 0x51, 0x28}, 0, 1,
 };
 
 uint16_t read16(const uint8_t *b) { return b[0] | (uint16_t(b[1]) << 8); }
@@ -42,15 +43,18 @@ bool decode(const uint8_t *b, size_t n, Config &out) {
 
 void controlSettings::load() {
   Preferences store;
+  if (!store.begin(kNamespace, true)) return;
+  Config loaded = get();
   Packet bytes{};
-  if (!store.begin(kNamespace, true) || store.getBytesLength(kKey) != bytes.size() ||
-      store.getBytes(kKey, bytes.data(), bytes.size()) != bytes.size()) return;
-  Config loaded{};
-  if (decode(bytes.data(), bytes.size(), loaded)) {
-    std::lock_guard<std::mutex> guard(lock);
-    loaded.revision = current.revision;
-    current = loaded;
+  if (store.getBytesLength(kKey) == bytes.size() &&
+      store.getBytes(kKey, bytes.data(), bytes.size()) == bytes.size()) {
+    Config decoded = loaded;
+    if (decode(bytes.data(), bytes.size(), decoded)) loaded = decoded;
   }
+  const uint16_t degrees = store.getUShort(kOrientationKey, 0);
+  if (degrees < 360) loaded.orientationDegrees = degrees;
+  std::lock_guard<std::mutex> guard(lock);
+  current = loaded;
 }
 
 controlSettings::Config controlSettings::get() {
@@ -80,7 +84,20 @@ bool controlSettings::save(const uint8_t *bytes, size_t size) {
   Preferences store;
   if (!store.begin(kNamespace, false) || store.putBytes(kKey, bytes, size) != size) return false;
   std::lock_guard<std::mutex> guard(lock);
+  next.orientationDegrees = current.orientationDegrees;
   next.revision = current.revision + 1;
   current = next;
+  return true;
+}
+
+bool controlSettings::saveOrientation(uint16_t degrees) {
+  if (degrees >= 360) return false;
+  std::lock_guard<std::mutex> writer(writeLock);
+  if (get().orientationDegrees == degrees) return true;
+  Preferences store;
+  if (!store.begin(kNamespace, false) || store.putUShort(kOrientationKey, degrees) != sizeof(degrees)) return false;
+  std::lock_guard<std::mutex> guard(lock);
+  current.orientationDegrees = degrees;
+  ++current.revision;
   return true;
 }
