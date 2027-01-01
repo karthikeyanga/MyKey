@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1120" height="1110" viewBox="0 0 1120 1110" role="img" aria-labelledby="title desc">
   <title id="title">MyKey ESP32-C3 wiring map</title>
-  <desc id="desc">Joystick: VCC to 3V3, ground to GND, VRx to GPIO3, VRy to GPIO4, and SW to GPIO6. Mode and secondary buttons connect GPIO5 and GPIO10 to ground. A protected, switched LiPo feeds a 3.3 volt buck-boost converter. A normally open battery-check button powers a 56 and 33 kiloohm divider to GPIO0. GPIO1 and GPIO7 are reserved.</desc>
+  <desc id="desc">Joystick: VCC to 3V3, ground to GND, VRx to GPIO3, VRy to GPIO4, and SW to GPIO6. Mode and secondary buttons connect GPIO5 and GPIO10 to ground. TP4056 OUT+ feeds the case switch. The switched rail feeds a 3.3 volt buck-boost converter and a normally open battery-check button for the 56 and 33 kiloohm divider to GPIO0. TP4056 OUT− is the load ground. GPIO1 and GPIO7 are available.</desc>
   <defs>
     <style>
       text { font-family: system-ui, -apple-system, sans-serif; fill: #152840; }
@@ -72,12 +72,12 @@
   <rect x="767" y="686" width="282" height="59" rx="10" fill="#e2edf9"/>
   <g class="detail" text-anchor="middle">
     <text x="145" y="722">1-cell LiPo</text>
-    <text x="370" y="712">TP4056/protection</text><text x="370" y="734" class="small">then AGM30P05A switch</text>
+    <text x="370" y="712">TP4056 OUT+</text><text x="370" y="734" class="small">through case switch</text>
     <text x="626" y="712">TPS631000</text><text x="626" y="734" class="small">3.3 V buck-boost</text>
-    <text x="908" y="712" class="label">ESP32-C3 3V3</text><text x="908" y="734" class="small">Converter OUT → 3V3</text>
+    <text x="908" y="712" class="label">ESP32-C3 and joystick</text><text x="908" y="734" class="small">Converter OUT → 3V3</text>
   </g>
   <use href="#arrow" x="224" y="716"/><use href="#arrow" x="489" y="716"/><use href="#arrow" x="737" y="716"/>
-  <text x="70" y="773" class="small">Converter GND, battery circuit ground and ESP32-C3 GND are common.</text>
+  <text x="70" y="773" class="small">LiPo → B+ / B− on the TP4056. Use OUT− as the common ground for the load and divider.</text>
 
   <text x="70" y="812" class="column">VOLTAGE DIVIDER</text>
   <text x="70" y="854" class="detail">Switched battery +</text>
@@ -85,7 +85,7 @@
   <path class="wire" d="M252 847h5l26-14m6 14h7l7-8 12 16 12-16 12 16 12-16 12 16 7-8h92m0 0h101l7-8 12 16 12-16 12 16 12-16 12 16 7-8h55"/>
   <circle cx="257" cy="847" r="3" class="node"/>
   <circle cx="289" cy="847" r="3" class="node"/>
-  <text x="273" y="876" class="small" text-anchor="middle">Battery check</text>
+  <text x="273" y="899" class="small" text-anchor="middle">Momentary check</text>
   <text x="333" y="829" class="small" text-anchor="middle">56 kΩ</text>
   <text x="600" y="829" class="small" text-anchor="middle">33 kΩ</text>
   <circle cx="462" cy="847" r="5" class="node"/>
@@ -98,9 +98,9 @@
   <text x="715" y="943" class="small">GND</text>
 
   <path d="M69 964h979" stroke="#d7e2ed"/>
-  <text x="70" y="992" class="detail"><tspan class="mono">GPIO1</tspan> · Future divider enable circuit</text>
-  <text x="570" y="992" class="detail"><tspan class="mono">GPIO7</tspan> · Future switch control circuit</text>
-  <text x="70" y="1020" class="small">Leave GPIO1 and GPIO7 unconnected until those circuits are verified.</text>
+  <text x="70" y="992" class="detail">Charge with the case switch off.</text>
+  <text x="570" y="992" class="detail"><tspan class="mono">GPIO1, GPIO7</tspan> · Available</text>
+  <text x="70" y="1020" class="small">The case switch disconnects the converter. Hold the momentary button to capture voltage while powered on.</text>
 
   <text x="48" y="1085" class="small">This maps signals by label. It does not show the physical order of the header pins.</text>
 </svg>

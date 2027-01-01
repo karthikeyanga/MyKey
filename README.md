@@ -25,8 +25,8 @@ the actual board before flashing. The included `platformio.ini` is optional.
 Power the ESP32-C3 by USB-C. Connect joystick VCC to 3V3 and GND to GND;
 connect VRx to GPIO3, VRy to GPIO4, and SW to GPIO6. Connect the two optional
 buttons between GPIO5/GPIO10 respectively and GND. Firmware enables internal
-pull-ups, so switch inputs are active-low. Do not connect the battery divider
-or power-switch module in this stage. Check the physical pin labels and board
+pull-ups, so switch inputs are active-low. Use USB power for this stage and
+leave the battery wiring disconnected. Check the physical pin labels and board
 revision before connecting anything; avoid the stated boot-strapping pins.
 
 ## Build and flash
@@ -217,8 +217,8 @@ Compare input latency, BLE reconnection, and current draw while moving the
 stick, sitting idle while connected, advertising while disconnected, and in
 deep sleep. Measure at the board's power input with the joystick connected.
 The board regulator, LEDs, and powered joystick can still draw current while
-the ESP32-C3 sleeps. Full cut-off is a later hardware step using the external
-power switch.
+the ESP32-C3 sleeps. On battery power, the enclosure's mechanical switch
+disconnects the converter and joystick when switched off.
 
 ## Manual sleep checks
 
@@ -353,12 +353,29 @@ form values remain on the page after an idle disconnect. Settings and synced
 profiles survive power cycles and work without the companion connected. The
 browser library can hold additional profiles for later use.
 
-For the manual battery check, connect a normally open momentary button between
-the switched battery positive (before the converter) and the **56 kΩ** resistor.
-Connect the other end to GPIO0, with **33 kΩ** from GPIO0 to the common ground.
-An optional **100 nF** ceramic capacitor goes from GPIO0 to ground. The button
-powers the divider only while held. A full 4.2 V LiPo should read about 1.56 V
-at GPIO0.
+### Mechanical power switch and battery sensing
+
+Connect the single-cell LiPo to **B+ and B−** on the TP4056 protection module.
+Run **OUT+** through the enclosure's mechanical switch. Its output feeds both
+the TPS631000 input and the manual battery-check branch. Use **OUT−** as
+the common ground for the converter, ESP32-C3, joystick, and divider.
+
+```text
+TP4056 OUT+ ── Case switch ──┬── TPS631000 IN+ → 3.3 V → ESP32-C3 and joystick
+                             └── Battery-check button ── 56 kΩ ──●── 33 kΩ ── OUT−
+                                                                 └── GPIO0
+```
+
+Use a normally open momentary button in the divider branch for the current
+manual-check firmware. An optional **100 nF** ceramic capacitor goes from
+GPIO0 to OUT−. A full 4.2 V LiPo should read about **1.56 V** at GPIO0 while
+the button is held. The firmware waits for a near-zero reading before it arms
+for each press. A divider wired directly to the case-switch output draws
+about 44 µA at 3.9 V while the case switch is on and needs a different capture
+mode.
+
+Charge through the TP4056 with the case switch off. The case switch controls
+main power mechanically. GPIO1 and GPIO7 are available.
 
 Companion clients can read the encrypted battery characteristic
 `7fdc0008-9c13-49cf-8e97-a58d6434abfe`. Its two bytes are the last measured
