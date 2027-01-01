@@ -1,8 +1,8 @@
 # ESP32-C3 page turner
 
-**[MyKey Companion](companion/MyKey.html)** configures the remote from a
-single HTML file. See [open the companion](#open-the-companion) for the
-desktop and Android instructions.
+**[Open MyKey Companion](https://karthikeyanga.github.io/MyKey/)** to configure
+the remote from a browser. The signed Android APK and matching HTML download
+are available in [GitHub Releases](https://github.com/karthikeyanga/MyKey/releases).
 
 Stage 1 reads the KY-023 joystick axes and three switches and streams CSV over
 USB serial. It does not use BLE or the battery/power circuitry.
@@ -268,9 +268,10 @@ local signing key, place it in `companion/android/releases` as
 
 ### Browser
 
-The [single HTML file](companion/MyKey.html) contains the whole companion UI.
-Save the file locally and open it directly in desktop Chrome to try Bluetooth
-without a server. It communicates directly over BLE and needs a MyKey firmware
+Open the [live companion](https://karthikeyanga.github.io/MyKey/) in Chrome or
+Edge. You can also download the matching `MyKey.html` from the Android
+release and open it locally in desktop Chrome. The companion communicates
+directly over BLE and needs a MyKey firmware
 build containing the settings service. The same firmware acts as a Bluetooth
 mouse and keyboard and exposes a separate settings service on the same device.
 There is no configuration mode to switch into. Tap GPIO5 to switch mouse and

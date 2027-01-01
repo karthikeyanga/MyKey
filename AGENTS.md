@@ -7,8 +7,9 @@
 - When changing shared companion behavior or the Bluetooth settings contract,
   check the browser and Android paths together. Build and lint Android, verify
   that the APK contains the current HTML, and publish an updated signed APK
-  when delivering the change. Preserve compatibility with existing firmware
-  and companion versions where practical.
+  with the matching `MyKey.html` as release assets. Verify the live GitHub
+  Pages companion when the HTML changes. Preserve compatibility with existing
+  firmware and companion versions where practical.
 - Build firmware changes and flash the connected MyKey when the task calls for
   a device update. Report any checks that still require a physical device.
 - Use CodeGraph first to locate or understand code when a `.codegraph/`

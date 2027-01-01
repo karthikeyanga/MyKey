@@ -1,4 +1,4 @@
-name: Publish Android APK
+name: Publish Android APK and companion HTML
 
 on:
   push:
@@ -16,7 +16,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Verify the tagged APK
+      - name: Verify the tagged APK and companion HTML
         shell: bash
         run: |
           set -euo pipefail
@@ -33,22 +33,38 @@ jobs:
             echo "::error::The signed APK could not be downloaded and verified at tag $tag."
             exit 1
           fi
+          curl --fail --silent --show-error --location \
+            "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$tag/companion/MyKey.html" \
+            --output MyKey.html
+          if ! unzip -p "$apk" assets/MyKey.html | cmp - MyKey.html; then
+            echo "::error::The tagged companion HTML differs from the HTML bundled in the APK."
+            exit 1
+          fi
           printf 'RELEASE_TAG=%s\nRELEASE_VERSION=%s\nRELEASE_APK=%s\n' "$tag" "$version" "$apk" >> "$GITHUB_ENV"
-      - name: Publish the signed APK
+      - name: Publish the signed APK and companion HTML
         shell: bash
         run: |
           set -euo pipefail
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          assets="$(mktemp)"
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > "$assets" 2>/dev/null; then
+            missing=()
+            for asset in "$RELEASE_APK" MyKey.html; do
+              if ! grep -Fxq "$asset" "$assets"; then missing+=("$asset"); fi
+            done
+            if (( ${#missing[@]} )); then
+              gh release upload "$RELEASE_TAG" "${missing[@]}" --repo "$GITHUB_REPOSITORY"
+            fi
             exit 0
           fi
           notes="$(mktemp)"
           errors="$(mktemp)"
           {
             printf 'Signed Android APK for Android 8.0 and later. It shares the desktop companion page and uses native Bluetooth LE.\n\n'
+            printf '[Open the web companion](https://karthikeyanga.github.io/MyKey/) in Chrome or Edge, or download the matching MyKey.html from this release.\n\n'
             printf 'Pair MyKey in Android Bluetooth settings first, then hold GPIO5 for five seconds and open Connect MyKey in the app.\n\n'
             printf 'SHA-256: `%s`\n' "$(sha256sum "$RELEASE_APK" | cut -d ' ' -f 1)"
           } > "$notes"
-          if ! gh release create "$RELEASE_TAG" "$RELEASE_APK" --repo "$GITHUB_REPOSITORY" \
+          if ! gh release create "$RELEASE_TAG" "$RELEASE_APK" MyKey.html --repo "$GITHUB_REPOSITORY" \
             --verify-tag --prerelease --title "MyKey Android $RELEASE_VERSION" --notes-file "$notes" 2>"$errors"; then
             printf '::error::%s\n' "$(tr '\n' ' ' < "$errors")"
             exit 1
