@@ -132,13 +132,16 @@ arduino-cli monitor -p "$PORT" -c baudrate=115200
 
 | Input | Mouse mode | Keyboard mode |
 |---|---|---|
-| Joystick directions | Move pointer | Arrow keys |
+| Joystick directions | Move pointer | Directions for the selected profile |
 | Center click | Left click | Enter |
-| GPIO10 | Right click | Hold for shortcuts |
+| GPIO10 short press | Right click | Shortcut for the selected profile |
+| GPIO10 two-second hold | Right click | Cycle to the next keyboard profile |
 | GPIO5 press | Switch to keyboard | Switch to mouse |
-| Hold GPIO10 and move horizontally | — | Volume Down or Up |
-| Hold GPIO10 and move vertically | — | Page Up or Down |
-| Hold GPIO10 and center click | — | Escape |
+
+Default uses arrow keys and Escape. Navigation maps Left to Home, Right to
+End, Up to Page Up, Down to Page Down, and GPIO10 to Tab. A long hold cycles
+through Default, Navigation, and any synced custom profiles without sending a
+shortcut on release. Switching back from mouse mode selects Default.
 
 If upgrading from Stage 2, forget the old Bluetooth entry, then pair again
 so the host reads the new HID report map. Start on the Mac. Check that the
@@ -276,8 +279,15 @@ discovery, then choose **Connect MyKey**. Disconnect it from other hosts first. 
 browser cannot find the settings service after a firmware update, forget it
 and pair again so the host reads the updated Bluetooth service table.
 
-- **Keyboard:** Change the four directions and center click, select repeat
-  behavior, or load the Reading preset for single Page Up / Page Down taps.
+- **Keyboard:** Choose a profile on MyKey to edit its four directions, center
+  click, GPIO10 shortcut, and repeat behavior.
+- **Profile cycle:** Name the current mapping and choose **Create custom
+  profile** to add it to MyKey's cycle. You can also save it to the browser
+  library for later. Select a
+  library profile, including Reading, and choose **Add to cycle**. Select a
+  custom profile under **Profile on MyKey** to edit it or move it up or down.
+  Default and Navigation stay first, followed by up to four custom profiles.
+  **Apply to MyKey** saves the mappings and order and selects Default.
 - **Pointer:** Adjust speed and the joystick dead zone.
 - **Calibration:** Start readings, release the stick and capture center,
   then sweep the full travel and use the measured extremes. Each side of
@@ -295,7 +305,6 @@ Choose **Apply to MyKey** to save settings on the remote. Changes to joystick
 controls take effect once the stick and buttons are at rest. By default the
 browser closes its settings session after a confirmed save or five minutes of
 page inactivity; it does not ask the ESP32 to disconnect the HID host. Unsaved
-form values remain on the page after an idle disconnect. Settings survive power
-cycles and work without the companion connected. Named profiles are saved in
-the current browser and are applied manually; only the active settings are
-stored on the remote.
+form values remain on the page after an idle disconnect. Settings and synced
+profiles survive power cycles and work without the companion connected. The
+browser library can hold additional profiles for later use.

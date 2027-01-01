@@ -2,6 +2,7 @@
 #include "control_settings.h"
 #include "feedback_settings.h"
 #include "hid.h"
+#include "keyboard_profiles.h"
 #include "power_settings.h"
 #include <Arduino.h>
 #include <NimBLEDevice.h>
@@ -14,11 +15,12 @@ constexpr char kSample[] = "7fdc0003-9c13-49cf-8e97-a58d6434abfe";
 constexpr char kIdle[]   = "7fdc0004-9c13-49cf-8e97-a58d6434abfe";
 constexpr char kFeedback[] = "7fdc0005-9c13-49cf-8e97-a58d6434abfe";
 constexpr char kSession[] = "7fdc0006-9c13-49cf-8e97-a58d6434abfe";
+constexpr char kProfiles[] = "7fdc0007-9c13-49cf-8e97-a58d6434abfe";
 std::atomic<uint32_t> axes{2156 | (2120u << 16)};
 NimBLEService *settingsGatt = nullptr;
-NimBLECharacteristic *sessionGatt = nullptr;
+NimBLECharacteristic *profilesGatt = nullptr;
 
-enum class Kind { Config, Sample, Idle, Feedback, Session };
+enum class Kind { Config, Sample, Idle, Feedback, Session, Profiles };
 class SettingsCallbacks : public NimBLECharacteristicCallbacks {
  public:
   explicit SettingsCallbacks(Kind kind) : kind_(kind) {}
@@ -30,6 +32,8 @@ class SettingsCallbacks : public NimBLECharacteristicCallbacks {
         controlSettings::save(value.data(), value.size());
       } else if (kind_ == Kind::Feedback) {
         feedbackSettings::save(value.data(), value.size());
+      } else if (kind_ == Kind::Profiles) {
+        keyboardProfiles::save(value.data(), value.size());
       } else if (kind_ == Kind::Session && value.size() == 1 && value.data()[0] == 1) {
         hid::closeDiscovery();
       } else if (kind_ == Kind::Idle && value.size() == 4) {
@@ -44,6 +48,11 @@ class SettingsCallbacks : public NimBLECharacteristicCallbacks {
  private:
   void refresh(NimBLECharacteristic *ch) {
     if (kind_ == Kind::Session) return;
+    if (kind_ == Kind::Profiles) {
+      const auto bytes = keyboardProfiles::encode();
+      ch->setValue(bytes.data(), bytes.size());
+      return;
+    }
     if (kind_ == Kind::Feedback) {
       const auto bytes = feedbackSettings::encode();
       ch->setValue(bytes.data(), bytes.size());
@@ -63,6 +72,7 @@ class SettingsCallbacks : public NimBLECharacteristicCallbacks {
 
 SettingsCallbacks configCallbacks(Kind::Config), sampleCallbacks(Kind::Sample), idleCallbacks(Kind::Idle);
 SettingsCallbacks feedbackCallbacks(Kind::Feedback), sessionCallbacks(Kind::Session);
+SettingsCallbacks profilesCallbacks(Kind::Profiles);
 }
 
 bool settingsService::add(NimBLEServer *server) {
@@ -75,20 +85,22 @@ bool settingsService::add(NimBLEServer *server) {
   auto *idle = service->createCharacteristic(kIdle, read | write, 4);
   auto *feedback = service->createCharacteristic(kFeedback, read | write, feedbackSettings::kPacketSize);
   auto *session = service->createCharacteristic(kSession, write, 1);
-  if (!config || !samples || !idle || !feedback || !session) return false;
+  auto *profiles = service->createCharacteristic(kProfiles, read | write, keyboardProfiles::kPacketSize);
+  if (!config || !samples || !idle || !feedback || !session || !profiles) return false;
   config->setCallbacks(&configCallbacks);
   samples->setCallbacks(&sampleCallbacks);
   idle->setCallbacks(&idleCallbacks);
   feedback->setCallbacks(&feedbackCallbacks);
   session->setCallbacks(&sessionCallbacks);
+  profiles->setCallbacks(&profilesCallbacks);
   settingsGatt = service;
-  sessionGatt = session;
+  profilesGatt = profiles;
   return true;
 }
 
 void settingsService::announceChanges() {
   // Refresh bonded hosts' cached settings handles without invalidating HID.
-  ble_svc_gatt_changed(settingsGatt->getHandle(), sessionGatt->getHandle());
+  ble_svc_gatt_changed(settingsGatt->getHandle(), profilesGatt->getHandle());
 }
 
 void settingsService::sample(uint16_t x, uint16_t y) { axes = uint32_t(x) | (uint32_t(y) << 16); }

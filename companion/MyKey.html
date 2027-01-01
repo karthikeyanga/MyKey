@@ -17,14 +17,20 @@
 <div id="message" class="message" role="status" aria-live="polite">Wake MyKey, then hold GPIO5 to open companion discovery (5 seconds by default).</div>
 <div class="grid">
   <div class="stack">
-    <section class="card"><h2>Keyboard mappings</h2><p>Choose an action for each gesture in keyboard mode.</p>
+    <section class="card"><h2>Keyboard mappings</h2>
+      <label class="field">Profile on MyKey<select id="device-profile"></select></label>
       <div class="form" id="key-fields"></div>
       <label class="checks"><input id="repeat" type="checkbox" checked> Repeat directional keys when held</label>
     </section>
-    <section class="card"><h2>Profiles</h2><p>Profiles store key mappings and repeat behavior in this browser. Load a profile, then apply it to MyKey.</p>
-      <label class="field">Profile<select id="profiles"></select></label>
-      <div class="row capture"><button class="secondary" id="load-profile">Load</button><button class="secondary" id="delete-profile">Delete</button></div>
-      <div class="row capture"><input id="profile-name" type="text" maxlength="32" placeholder="New profile name" aria-label="New profile name"><button class="secondary" id="save-profile">Save profile</button></div>
+    <section class="card"><h2>GPIO10 profile cycle</h2><p>Hold GPIO10 for two seconds in keyboard mode to cycle in this order. Apply to sync the list to MyKey.</p>
+      <ol id="cycle-order"></ol>
+      <div class="row capture">
+        <button class="secondary" id="move-up">Move up</button><button class="secondary" id="move-down">Move down</button>
+        <button class="secondary" id="remove-device-profile">Remove from cycle</button>
+      </div>
+      <label class="field capture">Browser profile library<select id="profiles"></select></label>
+      <div class="row capture"><button class="secondary" id="add-profile">Add to cycle</button><button class="secondary" id="delete-profile">Delete from library</button></div>
+      <div class="row capture"><input id="profile-name" type="text" maxlength="24" placeholder="Profile name" aria-label="Profile name"><button class="secondary" id="create-profile">Create custom profile</button><button class="secondary" id="save-profile">Save mapping to library</button></div>
     </section>
     <section class="card"><h2>Power settings</h2><p>After this period of inactivity, MyKey sleeps until you press GPIO5. Use 0 to keep it awake.</p>
       <label class="field">Idle timeout in seconds<input id="idle" type="number" inputmode="numeric" min="0" max="86400" value="900" step="1"></label>
@@ -74,18 +80,28 @@ const ledOptions=[
 const feedbackOptions=[...sessionOptions,...ledOptions];
 const keyNames = new Map([[0,"None"],[40,"Enter"],[41,"Escape"],[43,"Tab"],[44,"Space"],[74,"Home"],[75,"Page Up"],[77,"End"],[78,"Page Down"],[79,"Right Arrow"],[80,"Left Arrow"],[81,"Down Arrow"],[82,"Up Arrow"],[233,"Volume Up"],[234,"Volume Down"]]);
 for(let i=0;i<26;i++) keyNames.set(4+i,String.fromCharCode(65+i));
-const presets = [{name:"General",keys:defaults.keys,repeat:true},{name:"Reading",keys:[75,78,75,78,40],repeat:false}];
-const labels = ["Left","Right","Up","Down","Center click"];
+const presets = [{name:"Reading",keys:[75,78,75,78,40],repeat:false,shortcut:41}];
+const navDefault = {name:"Navigation",keys:[74,77,75,78,40],repeat:false,shortcut:43};
+const maxCustomProfiles=4, profileNameBytes=25, profileEntryBytes=7+profileNameBytes;
+const profilePacketBytes=3+(maxCustomProfiles+1)*profileEntryBytes;
+const profileEncoder=new TextEncoder(), profileDecoder=new TextDecoder();
+const labels = ["Left","Right","Up","Down","Center click","GPIO10 short press"];
 const axesLabels = ["X minimum","X center","X maximum","Y minimum","Y center","Y maximum"];
 let device, chars, busy=false, cancelOperation, streamToken=0, streaming=false, recent=[], sweep=null;
 let sessionIdleSeconds=defaults.feedback.idleSeconds, lastPageActivity=0, idleTimer;
+let cycle=[], editingProfile=0;
 let custom = [];
 try {
   custom = JSON.parse(localStorage.getItem("mykey.profiles.v1") || "[]");
   if (!Array.isArray(custom)) custom = [];
   custom = custom.filter(p => typeof p?.name === "string" && Array.isArray(p.keys) &&
-    p.keys.length === 5 && p.keys.every(k => keyNames.has(k)) && typeof p.repeat === "boolean");
+    p.keys.length === 5 && p.keys.every(validUsage) && typeof p.repeat === "boolean")
+    .map(p=>({...p,shortcut:validUsage(p.shortcut)?p.shortcut:41}));
 } catch (_) { custom = []; }
+
+function validUsage(key) {
+  return Number.isInteger(key)&&(key===0||(key>=4&&key<=101)||key===233||key===234);
+}
 
 const keyFields = labels.map(label => {
   const parent=document.createElement("label"), select=document.createElement("select");
@@ -137,14 +153,19 @@ function render() {
   $("sweep").disabled=busy||!streaming||recent.length<1;
   $("sweep").textContent=sweep?"Use measured extremes":"Start full sweep";
   $("delete-profile").disabled=Number($("profiles").value)<presets.length;
+  $("add-profile").disabled=cycle.length>=2+maxCustomProfiles;
+  $("create-profile").disabled=$("add-profile").disabled;
+  $("move-up").disabled=editingProfile<3;
+  $("move-down").disabled=editingProfile<2||editingProfile>=cycle.length-1;
+  $("remove-device-profile").disabled=editingProfile<2;
 }
 function put(data) {
   data.axes.forEach((v,i)=>axisFields[i].value=v);
-  data.keys.forEach((v,i)=>{
-    if (!keyNames.has(v)) keyFields[i].add(new Option("HID key 0x"+v.toString(16),v));
-    keyFields[i].value=v;
-  });
-  $("repeat").checked=data.repeat; $("dead").value=data.dead; $("speed").value=data.speed;
+  const table=data.profiles;
+  cycle=[{name:"Default",keys:data.keys,repeat:data.repeat,shortcut:table?.shortcut??41},
+    ...(table?.entries??[{...navDefault}])];
+  showCycle(0);
+  $("dead").value=data.dead; $("speed").value=data.speed;
   $("idle").value=data.idle;
   for(const [id] of feedbackOptions) $(id).value=data.feedback[id];
   flagInputs.forEach((field,i)=>field.checked=!!(data.feedback.flags&(1<<i)));
@@ -171,8 +192,32 @@ function draft() {
     if(!Number.isInteger(value)||value<min||value>max) throw Error(label+" must be "+min+"–"+max+".");
     feedback[id]=value;
   }
-  return {axes:a, keys:keyFields.map(f=>Number(f.value)), repeat:$("repeat").checked,
+  stashProfile();
+  return {axes:a, keys:cycle[0].keys, repeat:cycle[0].repeat, profiles:encodeProfiles(),
     idle, dead:Number($("dead").value),speed:Number($("speed").value), feedback};
+}
+function encodeProfiles() {
+  const bytes=new Uint8Array(profilePacketBytes);
+  bytes.set([1,cycle[0].shortcut,cycle.length-2]);
+  cycle.slice(1).forEach((p,i)=>{
+    const offset=3+i*profileEntryBytes;
+    bytes.set([...p.keys,Number(p.repeat),p.shortcut],offset);
+    if(i) bytes.set(profileEncoder.encode(p.name),offset+7);
+  });
+  return bytes;
+}
+function decodeProfiles(input) {
+  if(input.byteLength!==profilePacketBytes||input.getUint8(0)!==1||input.getUint8(2)>maxCustomProfiles)
+    throw Error("Unsupported keyboard profiles format.");
+  const entries=Array.from({length:1+input.getUint8(2)},(_,i)=>{
+    const offset=3+i*profileEntryBytes;
+    const keys=Array.from({length:5},(_,j)=>input.getUint8(offset+j));
+    const nameBytes=new Uint8Array(input.buffer,input.byteOffset+offset+7,profileNameBytes);
+    const end=nameBytes.indexOf(0);
+    return {name:i?profileDecoder.decode(nameBytes.slice(0,end<0?nameBytes.length:end)):"Navigation",
+      keys,repeat:!!input.getUint8(offset+5),shortcut:input.getUint8(offset+6)};
+  });
+  return {shortcut:input.getUint8(1),entries};
 }
 function encode(data) {
   const bytes=new Uint8Array(20), view=new DataView(bytes.buffer);
@@ -269,6 +314,7 @@ async function loadDevice(io) {
   const idle = await io.idle.readValue();
   const feedback = await io.feedback.readValue();
   const data=decode(controls,idle,feedback);
+  data.profiles=decodeProfiles(await io.profiles.readValue());
   sessionIdleSeconds=data.feedback.idleSeconds;
   put(data);
 }
@@ -306,7 +352,7 @@ $("connect").onclick=async()=>{
     try {
       io={config:await service.getCharacteristic(uuid(2)),sample:await service.getCharacteristic(uuid(3)),
         idle:await service.getCharacteristic(uuid(4)),feedback:await service.getCharacteristic(uuid(5)),
-        session:await service.getCharacteristic(uuid(6))};
+        session:await service.getCharacteristic(uuid(6)),profiles:await service.getCharacteristic(uuid(7))};
     } catch (error) {
       if(error.name!=="NotFoundError") throw error;
       throw Error("MyKey is missing the current settings controls. If the latest firmware is installed, forget MyKey in Bluetooth settings and pair again to refresh the service list.");
@@ -338,6 +384,8 @@ $("apply").onclick=()=>{
     const feedback=encodeFeedback(data.feedback);
     await io.feedback.writeValueWithResponse(feedback);
     if(!equal(await io.feedback.readValue(),feedback)) throw Error("Controls and power saved, but the companion options were not saved.");
+    await io.profiles.writeValueWithResponse(data.profiles);
+    if(!equal(await io.profiles.readValue(),data.profiles)) throw Error("MyKey did not save the keyboard profile cycle.");
     sessionIdleSeconds=data.feedback.idleSeconds;
     touched();
     if(data.feedback.flags&32) await closeSession("Settings saved on MyKey. Companion closed.");
@@ -396,26 +444,98 @@ function profiles(select=0) {
   [...presets,...custom].forEach((p,i)=>$("profiles").add(new Option(p.name,i)));
   $("profiles").value=select; render();
 }
+function editedMapping() {
+  const values=keyFields.map(field=>Number(field.value));
+  return {keys:values.slice(0,5),shortcut:values[5],repeat:$("repeat").checked};
+}
+function stashProfile() {
+  Object.assign(cycle[editingProfile],editedMapping());
+}
+function showCycle(selected) {
+  editingProfile=selected;
+  const picker=$("device-profile"), order=$("cycle-order");
+  picker.replaceChildren();
+  order.replaceChildren();
+  cycle.forEach((p,i)=>{
+    picker.add(new Option(p.name,i));
+    const row=document.createElement("li");
+    if(i===selected) {
+      const label=document.createElement("strong");
+      label.textContent=p.name;
+      row.append(label);
+    } else row.textContent=p.name;
+    order.append(row);
+  });
+  picker.value=selected;
+  const p=cycle[selected];
+  [...p.keys,p.shortcut].forEach((value,i)=>{
+    const field=keyFields[i];
+    if(!Array.from(field.options).some(option=>Number(option.value)===value))
+      field.add(new Option("HID key 0x"+value.toString(16),value));
+    field.value=value;
+  });
+  $("repeat").checked=p.repeat;
+  render();
+}
+$("device-profile").onchange=()=>{
+  const selected=Number($("device-profile").value);
+  stashProfile();
+  showCycle(selected);
+};
+function moveProfile(step) {
+  stashProfile();
+  const from=editingProfile, to=from+step;
+  [cycle[from],cycle[to]]=[cycle[to],cycle[from]];
+  showCycle(to);
+}
+$("move-up").onclick=()=>moveProfile(-1);
+$("move-down").onclick=()=>moveProfile(1);
+$("remove-device-profile").onclick=()=>{
+  cycle.splice(editingProfile,1);
+  showCycle(Math.min(editingProfile,cycle.length-1));
+};
 $("profiles").onchange=render;
-$("load-profile").onclick=()=>{
+function appendProfile(profile,fromLibrary) {
+  if(profileEncoder.encode(profile.name).length>=profileNameBytes||profile.name.includes("\0")) {
+    message("Use a shorter name when saving this profile for MyKey.",true);
+    return;
+  }
+  if(cycle.some(p=>p.name===profile.name)) {
+    message("A profile with that name is already in the cycle.",true);
+    return;
+  }
+  if(fromLibrary) stashProfile();
+  cycle.push({...profile,keys:[...profile.keys]});
+  showCycle(cycle.length-1);
+  message("Added "+profile.name+" to the cycle. Apply to sync the change.");
+}
+$("add-profile").onclick=()=>{
   const profile=[...presets,...custom][Number($("profiles").value)];
-  if(!profile) return;
-  profile.keys.forEach((key,i)=>keyFields[i].value=key);
-  $("repeat").checked=profile.repeat;
-  message("Loaded "+profile.name+". Apply to send it to MyKey.");
+  if(profile) appendProfile(profile,true);
 };
 function storeProfiles(next,selection,notice) {
   try { localStorage.setItem("mykey.profiles.v1",JSON.stringify(next)); }
   catch (_) { message("This browser couldn't save profiles locally.",true); return; }
   custom=next; profiles(selection); message(notice);
 }
-$("save-profile").onclick=()=>{
+function namedMapping() {
   const name=$("profile-name").value.trim();
   if(!name) {message("Enter a profile name.",true);return;}
-  const profile={name,keys:keyFields.map(f=>Number(f.value)),repeat:$("repeat").checked};
-  const next=[...custom], previous=next.findIndex(p=>p.name===name);
+  if(profileEncoder.encode(name).length>=profileNameBytes) {
+    message("Use a name that fits in 24 UTF-8 bytes.",true); return;
+  }
+  return {...editedMapping(),name};
+}
+$("create-profile").onclick=()=>{
+  const profile=namedMapping();
+  if(profile) appendProfile(profile,false);
+};
+$("save-profile").onclick=()=>{
+  const profile=namedMapping();
+  if(!profile) return;
+  const next=[...custom], previous=next.findIndex(p=>p.name===profile.name);
   const index=previous<0?next.length:previous; next[index]=profile;
-  storeProfiles(next,presets.length+index,"Saved "+name+" in this browser.");
+  storeProfiles(next,presets.length+index,"Saved "+profile.name+" in this browser.");
 };
 $("delete-profile").onclick=()=>{
   const i=Number($("profiles").value)-presets.length;

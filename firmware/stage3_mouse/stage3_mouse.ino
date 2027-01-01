@@ -7,6 +7,7 @@
 #include "settings_service.h"
 #include "hid.h"
 #include "feedback_settings.h"
+#include "keyboard_profiles.h"
 #include "status_led.h"
 #include "power_settings.h"
 #include "sleep_check.h"
@@ -16,6 +17,7 @@ constexpr char kName[] = "MyKey";
 constexpr uint32_t kDebounceMs = 30;
 constexpr uint32_t kMouseIntervalMs = 16;
 constexpr uint32_t kKeyTapMs = 45;
+constexpr uint32_t kProfileHoldMs = 2000;
 constexpr uint32_t kCenterSettleMs = 50;
 constexpr uint32_t kFastPollMs = 5;
 constexpr uint32_t kIdlePollMs = 20;
@@ -26,6 +28,8 @@ constexpr uint32_t kDeepRepeatMs = 100;
 constexpr int kFullDeflection = 2048;
 enum Direction : uint8_t { Left, Right, Up, Down, NoDirection };
 controlSettings::Config controls;
+keyboardProfiles::Config profiles;
+uint8_t profileIndex = 0;
 int deadZone;
 int releaseZone;
 Direction repeatDirection = NoDirection;
@@ -58,6 +62,10 @@ struct Button {
 Button click{pins::kJoystickSwitch};
 Button mode{pins::kButton1};
 Button secondary{pins::kButton2};
+bool profilePressTracked = false;
+bool profileWasHeld = false;
+uint32_t profilePressedAt = 0;
+uint8_t pendingShortcut = 0;
 
 bool mouseMode = true;
 bool modePressTracked = false;
@@ -100,6 +108,7 @@ bool neutralize() {
   const bool mouseReleased = !hid::ready(hid::Report::Mouse) || hid::mouse(0, 0, 0);
   if (!(keysReleased && consumerReleased && mouseReleased)) return false;
   sentArrow = pendingArrow = repeatArrow = sentAction = pendingAction = sentConsumer = pendingConsumer = 0;
+  pendingShortcut = 0;
   repeatStarted = pendingArrowIsRepeat = false;
   repeatDirection = NoDirection;
   stickLatched = settlingAtCenter = false;
@@ -168,7 +177,7 @@ void updateArrowRepeat(int x, int y, uint32_t now) {
   const bool horizontal = repeatDirection == Left || repeatDirection == Right;
   const int along = repeatDirection == Left ? -x : repeatDirection == Right ? x : repeatDirection == Up ? -y : y;
   const int across = horizontal ? abs(y) : abs(x);
-  if (secondary.down || along <= deadZone || across > along + releaseZone) {
+  if (along <= deadZone || across > along + releaseZone) {
     // A weak deflection or a different direction stops the repeat timer.
     repeatStarted = false;
     repeatSince = now;
@@ -189,7 +198,7 @@ void updateArrowRepeat(int x, int y, uint32_t now) {
   }
 }
 
-void updateStickGesture(int x, int y, uint32_t now) {
+void updateStickGesture(int x, int y, uint32_t now, const keyboardProfiles::Mapping &mapping) {
   const int travel = max(abs(x), abs(y));
   if (stickLatched) {
     updateArrowRepeat(x, y, now);
@@ -209,33 +218,65 @@ void updateStickGesture(int x, int y, uint32_t now) {
 
   stickLatched = true;
   const bool horizontal = abs(x) >= abs(y);
-  if (!secondary.down) {
-    const Direction direction = horizontal ? (x < 0 ? Left : Right) : (y < 0 ? Up : Down);
-    const uint8_t key = controls.keys[direction];
-    if (key == 0xe9 || key == 0xea) {
-      pendingConsumer = key == 0xe9 ? 1 : 2;
-      return;
+  const Direction direction = horizontal ? (x < 0 ? Left : Right) : (y < 0 ? Up : Down);
+  const uint8_t key = mapping.keys[direction];
+  if (key == 0xe9 || key == 0xea) {
+    pendingConsumer = key == 0xe9 ? 1 : 2;
+    return;
+  }
+  if (!key) return;
+  pendingArrow = key;
+  repeatArrow = mapping.repeat ? key : 0;
+  repeatDirection = mapping.repeat ? direction : NoDirection;
+  repeatSince = now;
+  repeatStarted = pendingArrowIsRepeat = false;
+  Serial.printf("[%lu] Stick gesture x=%d y=%d arrow=0x%02x\n", now, x, y, pendingArrow);
+}
+
+void updateProfileButton(bool pressed, uint32_t now) {
+  if (pressed) {
+    profilePressTracked = true;
+    profileWasHeld = false;
+    profilePressedAt = secondary.changedAt;
+  }
+  if (!profilePressTracked) return;
+  const bool released = !secondary.candidate && !secondary.down;
+  if (!profileWasHeld && (secondary.candidate || released) &&
+      (secondary.candidate ? now : secondary.changedAt) - profilePressedAt >= kProfileHoldMs) {
+    profileWasHeld = true;
+    profileIndex = (profileIndex + 1) % (2 + profiles.count);
+    repeatArrow = 0;
+    repeatDirection = NoDirection;
+    if (pendingArrowIsRepeat) pendingArrow = 0;
+    pendingArrowIsRepeat = false;
+    Serial.printf("Keyboard profile %u of %u\n", profileIndex + 1, profiles.count + 2);
+  }
+  if (released) {
+    profilePressTracked = false;
+    if (!profileWasHeld) {
+      pendingShortcut = profileIndex ? profiles.entries[profileIndex - 1].mapping.shortcut : profiles.defaultShortcut;
+      Serial.printf("GPIO10 shortcut 0x%02x\n", pendingShortcut);
     }
-    if (!key) return;
-    pendingArrow = key;
-    repeatArrow = controls.repeat ? key : 0;
-    repeatDirection = controls.repeat ? direction : NoDirection;
-    repeatSince = now;
-    repeatStarted = pendingArrowIsRepeat = false;
-    Serial.printf("[%lu] Stick gesture x=%d y=%d arrow=0x%02x\n", now, x, y, pendingArrow);
-  } else if (horizontal) {
-    pendingConsumer = x < 0 ? 2 : 1;
-  } else {
-    pendingAction = y < 0 ? 0x4B : 0x4E;
   }
 }
 
 void updateKeyboard(int x, int y, bool clicked, uint32_t now) {
-  updateStickGesture(x, y, now);
+  const keyboardProfiles::Mapping mapping = profileIndex ? profiles.entries[profileIndex - 1].mapping :
+      keyboardProfiles::Mapping{controls.keys, controls.repeat, profiles.defaultShortcut};
+  updateStickGesture(x, y, now, mapping);
   if (clicked) {
-    const uint8_t key = secondary.down ? 0x29 : controls.keys[4];
+    const uint8_t key = mapping.keys[4];
     if (key == 0xe9 || key == 0xea) pendingConsumer = key == 0xe9 ? 1 : 2;
     else if (key) pendingAction = key;
+  }
+  if (pendingShortcut == 0xe9 || pendingShortcut == 0xea) {
+    if (!pendingConsumer) {
+      pendingConsumer = pendingShortcut == 0xe9 ? 1 : 2;
+      pendingShortcut = 0;
+    }
+  } else if (pendingShortcut && !pendingAction) {
+    pendingAction = pendingShortcut;
+    pendingShortcut = 0;
   }
 
   const uint8_t arrow = tapUsage(sentArrow, pendingArrow, now - arrowPressedAt);
@@ -319,6 +360,8 @@ void setup() {
   statusLed::begin(millis(), esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_UNDEFINED);
   controlSettings::load();
   controls = controlSettings::get();
+  keyboardProfiles::load();
+  profiles = keyboardProfiles::get();
   deadZone = kFullDeflection * controls.deadZonePercent / 100;
   releaseZone = deadZone / 2;
   powerSettings::load();
@@ -370,6 +413,7 @@ void loop() {
       armed = false;
       needsNeutral = true;
       mouseMode = !mouseMode;
+      profileIndex = 0;
       statusLed::modeChanged(now, mouseMode);
       Serial.println(mouseMode ? "Mode: mouse" : "Mode: keyboard");
     }
@@ -386,7 +430,7 @@ void loop() {
                             mode.candidate || mode.down;
   const auto latest = controlSettings::get();
   const bool reportHeld = sentArrow || pendingArrow || sentAction || pendingAction ||
-                          sentConsumer || pendingConsumer || previousMouseButtons;
+                          sentConsumer || pendingConsumer || pendingShortcut || previousMouseButtons;
   if (latest.revision != controls.revision && !controlsHeld && (!armed || !reportHeld)) {
     const auto nextX = latest.x, nextY = latest.y;
     const int nextCenterZone = kFullDeflection * latest.deadZonePercent / 200;
@@ -413,6 +457,15 @@ void loop() {
                           yAxis.maximum - yAxis.center);
   const int deflection = max(abs(x), abs(y));
   const bool centered = deflection <= releaseZone;
+  if (centered && !controlsHeld && !reportHeld) {
+    const auto updatedProfiles = keyboardProfiles::get();
+    if (updatedProfiles.revision != profiles.revision) {
+      profiles = updatedProfiles;
+      profileIndex = 0;
+      pendingShortcut = 0;
+      Serial.println("Keyboard profiles synced; Default selected");
+    }
+  }
   if (centered) activityDeflected = false;
   if (clicked || secondaryClicked || (!activityDeflected && deflection > deadZone)) {
     statusLed::activity(now);
@@ -437,6 +490,7 @@ void loop() {
     return;
   }
   if (!armed) {
+    profilePressTracked = false;
     if (bluetoothReady && !needsNeutral && centered && !controlsHeld) {
       armed = neutralize();
       needsNeutral = !armed;
@@ -446,5 +500,8 @@ void loop() {
   }
 
   if (mouseMode) updateMouse(x, y, now);
-  else updateKeyboard(x, y, clicked, now);
+  else {
+    updateProfileButton(secondaryClicked, now);
+    updateKeyboard(x, y, clicked, now);
+  }
 }

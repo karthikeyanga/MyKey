@@ -1,4 +1,5 @@
 #include "control_settings.h"
+#include "keyboard_profiles.h"
 #include "../stage1_input/config.h"
 #include <Preferences.h>
 #include <mutex>
@@ -32,7 +33,7 @@ bool decode(const uint8_t *b, size_t n, Config &out) {
   if (!validAxis(out.x) || !validAxis(out.y) || out.pointerSpeed < 1 || out.pointerSpeed > 24) return false;
   for (size_t i = 0; i < out.keys.size(); ++i) {
     const uint8_t key = b[15+i];
-    if (key != 0 && !(key >= 4 && key <= 0x65) && key != 0xe9 && key != 0xea) return false;
+    if (!keyboardProfiles::validUsage(key)) return false;
     out.keys[i] = key;
   }
   return true;
