@@ -16,25 +16,40 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Publish the signed APK from the tag
+      - name: Verify the tagged APK
         shell: bash
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME##*/}"
           version="${tag#android-v}"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            exit 0
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The publication ref must end in android-vMAJOR.MINOR.PATCH."
+            exit 1
           fi
           apk="MyKey-$version.apk"
-          gh api -H 'Accept: application/vnd.github.raw+json' \
-            "repos/$GITHUB_REPOSITORY/contents/companion/android/releases/$apk?ref=$tag" > "$apk"
-          unzip -tq "$apk"
+          if ! curl --fail --silent --show-error --location \
+            "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$tag/companion/android/releases/$apk" \
+            --output "$apk" || ! unzip -tq "$apk"; then
+            echo "::error::The signed APK could not be downloaded and verified at tag $tag."
+            exit 1
+          fi
+          printf 'RELEASE_TAG=%s\nRELEASE_VERSION=%s\nRELEASE_APK=%s\n' "$tag" "$version" "$apk" >> "$GITHUB_ENV"
+      - name: Publish the signed APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            exit 0
+          fi
           notes="$(mktemp)"
+          errors="$(mktemp)"
           {
             printf 'Signed Android APK for Android 8.0 and later. It shares the desktop companion page and uses native Bluetooth LE.\n\n'
             printf 'Pair MyKey in Android Bluetooth settings first, then hold GPIO5 for five seconds and open Connect MyKey in the app.\n\n'
-            printf 'SHA-256: `%s`\n' "$(sha256sum "$apk" | cut -d ' ' -f 1)"
+            printf 'SHA-256: `%s`\n' "$(sha256sum "$RELEASE_APK" | cut -d ' ' -f 1)"
           } > "$notes"
-          gh release create "$tag" "$apk" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --prerelease --title "MyKey Android $version" --notes-file "$notes"
+          if ! gh release create "$RELEASE_TAG" "$RELEASE_APK" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --prerelease --title "MyKey Android $RELEASE_VERSION" --notes-file "$notes" 2>"$errors"; then
+            printf '::error::%s\n' "$(tr '\n' ' ' < "$errors")"
+            exit 1
+          fi
