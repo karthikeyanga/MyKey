@@ -18,11 +18,12 @@ constexpr char kFeedback[] = "7fdc0005-9c13-49cf-8e97-a58d6434abfe";
 constexpr char kSession[] = "7fdc0006-9c13-49cf-8e97-a58d6434abfe";
 constexpr char kProfiles[] = "7fdc0007-9c13-49cf-8e97-a58d6434abfe";
 constexpr char kBattery[] = "7fdc0008-9c13-49cf-8e97-a58d6434abfe";
+constexpr char kBatteryCalibration[] = "7fdc0009-9c13-49cf-8e97-a58d6434abfe";
 std::atomic<uint32_t> axes{2156 | (2120u << 16)};
 NimBLEService *settingsGatt = nullptr;
-NimBLECharacteristic *batteryGatt = nullptr;
+NimBLECharacteristic *lastSettingsGatt = nullptr;
 
-enum class Kind { Config, Sample, Idle, Feedback, Session, Profiles, Battery };
+enum class Kind { Config, Sample, Idle, Feedback, Session, Profiles, Battery, BatteryCalibration };
 class SettingsCallbacks : public NimBLECharacteristicCallbacks {
  public:
   explicit SettingsCallbacks(Kind kind) : kind_(kind) {}
@@ -36,6 +37,10 @@ class SettingsCallbacks : public NimBLECharacteristicCallbacks {
         feedbackSettings::save(value.data(), value.size());
       } else if (kind_ == Kind::Profiles) {
         keyboardProfiles::save(value.data(), value.size());
+      } else if (kind_ == Kind::BatteryCalibration && value.size() == 4) {
+        const auto *bytes = value.data();
+        batterySense::calibrate(bytes[0] | (uint16_t(bytes[1]) << 8),
+                                bytes[2] | (uint16_t(bytes[3]) << 8));
       } else if (kind_ == Kind::Session && value.size() == 1 && value.data()[0] == 1) {
         hid::closeDiscovery();
       } else if (kind_ == Kind::Idle && value.size() == 4) {
@@ -53,6 +58,17 @@ class SettingsCallbacks : public NimBLECharacteristicCallbacks {
     if (kind_ == Kind::Battery) {
       const uint16_t millivolts = batterySense::lastMillivolts();
       const uint8_t bytes[] = {uint8_t(millivolts), uint8_t(millivolts >> 8)};
+      ch->setValue(bytes, sizeof(bytes));
+      return;
+    }
+    if (kind_ == Kind::BatteryCalibration) {
+      const auto reading = batterySense::lastReading();
+      const uint16_t fields[] = {reading.adcMillivolts, reading.sampleId, reading.multiplier, reading.batteryMillivolts()};
+      uint8_t bytes[8];
+      for (size_t i = 0; i < 4; ++i) {
+        bytes[i * 2] = fields[i] & 0xff;
+        bytes[i * 2 + 1] = fields[i] >> 8;
+      }
       ch->setValue(bytes, sizeof(bytes));
       return;
     }
@@ -82,6 +98,7 @@ SettingsCallbacks configCallbacks(Kind::Config), sampleCallbacks(Kind::Sample), 
 SettingsCallbacks feedbackCallbacks(Kind::Feedback), sessionCallbacks(Kind::Session);
 SettingsCallbacks profilesCallbacks(Kind::Profiles);
 SettingsCallbacks batteryCallbacks(Kind::Battery);
+SettingsCallbacks batteryCalibrationCallbacks(Kind::BatteryCalibration);
 }
 
 bool settingsService::add(NimBLEServer *server) {
@@ -96,7 +113,8 @@ bool settingsService::add(NimBLEServer *server) {
   auto *session = service->createCharacteristic(kSession, write, 1);
   auto *profiles = service->createCharacteristic(kProfiles, read | write, keyboardProfiles::kPacketSize);
   auto *battery = service->createCharacteristic(kBattery, read, 2);
-  if (!config || !samples || !idle || !feedback || !session || !profiles || !battery) return false;
+  auto *calibration = service->createCharacteristic(kBatteryCalibration, read | write, 8);
+  if (!config || !samples || !idle || !feedback || !session || !profiles || !battery || !calibration) return false;
   config->setCallbacks(&configCallbacks);
   samples->setCallbacks(&sampleCallbacks);
   idle->setCallbacks(&idleCallbacks);
@@ -104,14 +122,15 @@ bool settingsService::add(NimBLEServer *server) {
   session->setCallbacks(&sessionCallbacks);
   profiles->setCallbacks(&profilesCallbacks);
   battery->setCallbacks(&batteryCallbacks);
+  calibration->setCallbacks(&batteryCalibrationCallbacks);
   settingsGatt = service;
-  batteryGatt = battery;
+  lastSettingsGatt = calibration;
   return true;
 }
 
 void settingsService::announceChanges() {
   // Refresh bonded hosts' cached settings handles without invalidating HID.
-  ble_svc_gatt_changed(settingsGatt->getHandle(), batteryGatt->getHandle());
+  ble_svc_gatt_changed(settingsGatt->getHandle(), lastSettingsGatt->getHandle());
 }
 
 void settingsService::sample(uint16_t x, uint16_t y) { axes = uint32_t(x) | (uint32_t(y) << 16); }

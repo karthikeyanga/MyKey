@@ -1,6 +1,7 @@
 #include "battery_sense.h"
 #include "../stage1_input/config.h"
 #include <Arduino.h>
+#include <Preferences.h>
 #include <esp_attr.h>
 #include <atomic>
 
@@ -12,9 +13,16 @@ constexpr uint8_t kReadingsPerPress = 5;
 constexpr uint8_t kReleaseReadings = 2;
 constexpr uint32_t kTopKohm = 56;
 constexpr uint32_t kBottomKohm = 33;
+constexpr uint32_t kMultiplierUnit = 10000;
+constexpr uint16_t kDefaultMultiplier = (kMultiplierUnit * (kTopKohm + kBottomKohm) + kBottomKohm / 2) / kBottomKohm;
+constexpr uint16_t kMinMultiplier = 15000;
+constexpr uint16_t kMaxMultiplier = 40000;
+constexpr char kNamespace[] = "mykey-battery";
+constexpr char kMultiplierKey[] = "mult-v1";
 
-RTC_DATA_ATTR uint16_t retainedMillivolts = 0;
-std::atomic<uint16_t> lastReading{0};
+RTC_DATA_ATTR uint32_t retainedCapture = 0;
+std::atomic<uint32_t> capture{0}; // Sample ID in upper half, ADC millivolts in lower half.
+std::atomic<uint16_t> multiplier{kDefaultMultiplier};
 uint32_t lastPollAt = 0;
 uint32_t sumMillivolts = 0;
 uint8_t readings = 0;
@@ -23,8 +31,12 @@ bool armed = false;
 }
 
 void batterySense::begin() {
-  analogSetPinAttenuation(pins::kBatterySense, ADC_11db);
-  lastReading = retainedMillivolts;
+  Preferences store;
+  if (store.begin(kNamespace, true)) {
+    const uint16_t saved = store.getUShort(kMultiplierKey, kDefaultMultiplier);
+    if (saved >= kMinMultiplier && saved <= kMaxMultiplier) multiplier = saved;
+  }
+  capture = retainedCapture;
 }
 
 bool batterySense::poll(uint32_t now) {
@@ -45,9 +57,10 @@ bool batterySense::poll(uint32_t now) {
   sumMillivolts += millivolts;
   if (++readings < kReadingsPerPress) return false;
 
-  constexpr uint32_t kDivisor = kBottomKohm * kReadingsPerPress;
-  retainedMillivolts = (sumMillivolts * (kTopKohm + kBottomKohm) + kDivisor / 2) / kDivisor;
-  lastReading = retainedMillivolts;
+  const uint16_t adcMillivolts = (sumMillivolts + kReadingsPerPress / 2) / kReadingsPerPress;
+  const uint16_t sampleId = (retainedCapture >> 16) + 1;
+  retainedCapture = (uint32_t(sampleId) << 16) | adcMillivolts;
+  capture = retainedCapture;
   sumMillivolts = 0;
   readings = 0;
   releasedReadings = 0;
@@ -55,4 +68,28 @@ bool batterySense::poll(uint32_t now) {
   return true;
 }
 
-uint16_t batterySense::lastMillivolts() { return lastReading.load(); }
+uint16_t batterySense::Reading::batteryMillivolts() const {
+  return (uint32_t(adcMillivolts) * multiplier + kMultiplierUnit / 2) / kMultiplierUnit;
+}
+
+batterySense::Reading batterySense::lastReading() {
+  const uint32_t current = capture.load();
+  return {uint16_t(current), uint16_t(current >> 16), multiplier.load()};
+}
+
+uint16_t batterySense::lastMillivolts() { return lastReading().batteryMillivolts(); }
+
+bool batterySense::calibrate(uint16_t sampleId, uint16_t referenceMillivolts) {
+  const auto reading = lastReading();
+  if (!reading.adcMillivolts || sampleId != reading.sampleId ||
+      referenceMillivolts < 2500 || referenceMillivolts > 4400) return false;
+  const uint32_t scale = (uint32_t(referenceMillivolts) * kMultiplierUnit + reading.adcMillivolts / 2) /
+                         reading.adcMillivolts;
+  if (scale < kMinMultiplier || scale > kMaxMultiplier) return false;
+  if (scale == reading.multiplier) return true;
+
+  Preferences store;
+  if (!store.begin(kNamespace, false) || store.putUShort(kMultiplierKey, scale) != sizeof(uint16_t)) return false;
+  multiplier = uint16_t(scale);
+  return true;
+}

@@ -346,8 +346,7 @@ void setup() {
   Serial.setTxTimeoutMs(0);
 #endif
   analogReadResolution(12);
-  analogSetPinAttenuation(pins::kJoystickX, ADC_11db);
-  analogSetPinAttenuation(pins::kJoystickY, ADC_11db);
+  analogSetAttenuation(ADC_11db);
   batterySense::begin();
   pinMode(click.pin, INPUT_PULLUP);
   pinMode(mode.pin, INPUT_PULLUP);

@@ -41,6 +41,14 @@
         <output id="battery-voltage" aria-live="polite">Connect MyKey to read its last measurement.</output>
         <button class="secondary" id="refresh-battery" disabled>Refresh battery</button>
       </div>
+      <div id="battery-calibration" class="capture" hidden>
+        <p>Measure across the battery terminals with a multimeter. Hold the battery-check button and refresh the reading, then enter the meter voltage.</p>
+        <label class="field">Multimeter reading (V)<input id="battery-reference" type="number" inputmode="decimal" min="2.50" max="4.40" step="0.001"></label>
+        <div class="row capture">
+          <button class="secondary" id="save-battery-calibration" disabled>Save calibration</button>
+          <output id="battery-multiplier"></output>
+        </div>
+      </div>
     </section>
     <section class="card"><h2>Companion session</h2><p>A short GPIO5 press switches modes. A hold opens discovery while input stays active.</p>
       <div class="form" id="session-fields"></div>
@@ -96,6 +104,7 @@ const labels = ["Left","Right","Up","Down","Center click","GPIO10 short press"];
 const axesLabels = ["X minimum","X center","X maximum","Y minimum","Y center","Y maximum"];
 let device, chars, busy=false, cancelOperation, streamToken=0, streaming=false, recent=[], sweep=null;
 let sessionIdleSeconds=defaults.feedback.idleSeconds, lastPageActivity=0, idleTimer;
+let batteryReading=null;
 let cycle=[], editingProfile=0;
 let custom = [];
 try {
@@ -155,6 +164,8 @@ function render() {
   $("connect").disabled=busy;
   $("apply").disabled=$("reload").disabled=busy||!chars||!!sweep;
   $("refresh-battery").disabled=busy||!chars?.battery;
+  $("battery-calibration").hidden=!chars?.batteryCalibration;
+  $("battery-reference").disabled=$("save-battery-calibration").disabled=busy||!chars?.batteryCalibration||!batteryReading?.adc;
   $("stream").disabled=busy||!chars;
   $("stream").textContent=streaming?"Stop readings":"Start readings";
   $("center").disabled=busy||!streaming||recent.length<5||!!sweep;
@@ -298,14 +309,28 @@ function stopReading() {
   render();
 }
 let sampleRead = Promise.resolve();
+async function readBatteryCalibration(characteristic) {
+  const value=await characteristic.readValue();
+  if(value.byteLength!==8) throw Error("Unsupported battery calibration format.");
+  return {adc:value.getUint16(0,true),sampleId:value.getUint16(2,true),
+    multiplier:value.getUint16(4,true),millivolts:value.getUint16(6,true)};
+}
 async function readBattery(io) {
+  batteryReading=null;
   if(!io.battery) {
     $("battery-voltage").textContent="Update MyKey firmware to read battery voltage.";
     return;
   }
-  const value=await io.battery.readValue();
-  if(value.byteLength!==2) throw Error("Unsupported battery reading format.");
-  const millivolts=value.getUint16(0,true);
+  let millivolts;
+  if(io.batteryCalibration) {
+    batteryReading=await readBatteryCalibration(io.batteryCalibration);
+    millivolts=batteryReading.millivolts;
+    $("battery-multiplier").textContent="Multiplier ×"+(batteryReading.multiplier/10000).toFixed(4);
+  } else {
+    const value=await io.battery.readValue();
+    if(value.byteLength!==2) throw Error("Unsupported battery reading format.");
+    millivolts=value.getUint16(0,true);
+  }
   $("battery-voltage").textContent=millivolts
     ? "Last captured voltage · "+(millivolts/1000).toFixed(2)+" V"
     : "No battery reading captured yet.";
@@ -378,8 +403,11 @@ $("connect").onclick=async()=>{
       if(error.name!=="NotFoundError") throw error;
       throw Error("MyKey is missing the current settings controls. If the latest firmware is installed, forget MyKey in Bluetooth settings and pair again to refresh the service list.");
     }
-    try { io.battery=await service.getCharacteristic(uuid(8)); }
-    catch (error) { if(error.name!=="NotFoundError") throw error; }
+    for(const [field,id] of [["battery",8],["batteryCalibration",9]]) {
+      try { io[field]=await service.getCharacteristic(uuid(id)); }
+      catch (error) { if(error.name!=="NotFoundError") throw error; }
+    }
+    $("battery-reference").value="";
     await loadDevice(io);
     chars=io;
     touched();
@@ -390,6 +418,34 @@ $("refresh-battery").onclick=()=>{
   const io=chars;
   if(!io?.battery) return;
   operation(async()=>{ await sampleRead.catch(()=>{}); await readBattery(io); });
+};
+$("save-battery-calibration").onclick=()=>{
+  const io=chars, captured=batteryReading;
+  if(!io?.batteryCalibration||!captured?.adc) return;
+  const reference=Math.round($("battery-reference").valueAsNumber*1000);
+  if(!Number.isInteger(reference)||reference<2500||reference>4400) {
+    message("Enter the multimeter reading between 2.50 and 4.40 V.",true);
+    return;
+  }
+  const multiplier=Math.round(reference*10000/captured.adc);
+  if(multiplier<15000||multiplier>40000) {
+    message("That reading differs too much from GPIO0. Check the wiring and measure across the battery terminals.",true);
+    return;
+  }
+  operation(async()=>{
+    await sampleRead.catch(()=>{});
+    const current=await readBatteryCalibration(io.batteryCalibration);
+    if(current.sampleId!==captured.sampleId||current.adc!==captured.adc)
+      throw Error("MyKey captured a newer voltage. Refresh battery and use the matching multimeter reading.");
+    const payload=new DataView(new ArrayBuffer(4));
+    payload.setUint16(0,captured.sampleId,true);
+    payload.setUint16(2,reference,true);
+    await io.batteryCalibration.writeValueWithResponse(payload.buffer);
+    await readBattery(io);
+    if(batteryReading.multiplier!==multiplier) throw Error("MyKey did not save the battery calibration. Refresh and try again.");
+    $("battery-reference").value="";
+    message("Battery calibration saved on MyKey.");
+  });
 };
 $("reload").onclick=()=>{
   if(!chars) return;

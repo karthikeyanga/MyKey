@@ -297,7 +297,11 @@ and pair again so the host reads the updated Bluetooth service table.
 - **Battery voltage:** With MyKey awake, hold the battery-check button for about
   half a second, then select **Refresh battery**. The page also loads the last
   measurement when it connects. MyKey keeps the value through deep sleep and
-  clears it after a full power cycle.
+  clears it after a full power cycle. To calibrate, measure across the battery
+  terminals with a multimeter while capturing the GPIO0 reading. Refresh the
+  reading, enter the meter voltage, and select **Save calibration**. MyKey
+  divides the reference voltage by the captured GPIO0 voltage and stores the
+  new multiplier in flash so it survives a full power cycle.
 - **Companion session:** Configure hold and discovery times, the browser's
   five-minute idle timeout, and whether the companion closes after Apply.
 - **Blue LED:** Configure startup, activity, discovery, and mode indications.
@@ -323,3 +327,10 @@ at GPIO0.
 Companion clients can read the encrypted battery characteristic
 `7fdc0008-9c13-49cf-8e97-a58d6434abfe`. Its two bytes are the last measured
 battery voltage in millivolts, little-endian. Zero means no reading yet.
+
+The encrypted calibration characteristic `7fdc0009-9c13-49cf-8e97-a58d6434abfe`
+reads as four little-endian 16-bit fields in order: captured GPIO0 millivolts,
+sample ID, multiplier times 10,000, and corrected battery millivolts. To save a
+calibration, a bonded client writes the sample ID followed by the multimeter
+reference in millivolts, both as little-endian 16-bit fields, then reads back
+the saved multiplier.
